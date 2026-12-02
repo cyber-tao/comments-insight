@@ -1329,4 +1329,22 @@ describe('SettingsStore decryption resilience', () => {
       code: 'VALIDATION_ERROR',
     });
   });
+
+  it('clones DEFAULT_SETTINGS on first run and encrypts incoming enc:-prefixed keys', async () => {
+    const storage = useInMemorySettingsStorage(undefined);
+    const encryption = createEncryptionServiceMock();
+    const store = new SettingsStore(encryption);
+
+    const first = await store.getSettings();
+    first.maxComments = 9999;
+    expect(DEFAULT_SETTINGS.maxComments).not.toBe(9999);
+
+    await store.saveSettings(
+      { aiModel: { apiUrl: 'https://provider.example/v1', apiKey: 'enc:user-literal-key' } },
+      undefined,
+      '',
+    );
+    expect(encryption.encrypt).toHaveBeenCalledWith('enc:user-literal-key');
+    expect((storage.read() as Settings).aiModel.apiKey).toBe('enc:enc:user-literal-key');
+  });
 });

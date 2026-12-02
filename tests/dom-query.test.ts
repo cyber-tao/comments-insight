@@ -26,7 +26,13 @@ describe('dom-query', () => {
     it('should split on child combinator', () => {
       const result = splitSelector('div > .child');
       expect(result.current).toBe('div');
-      expect(result.rest).toBe('> .child');
+      expect(result.rest).toBe('.child');
+      expect(result.combinator).toBe('>');
+
+      const compact = splitSelector('div>.child');
+      expect(compact.current).toBe('div');
+      expect(compact.rest).toBe('.child');
+      expect(compact.combinator).toBe('>');
     });
 
     it('should handle attribute selectors correctly', () => {
@@ -333,6 +339,27 @@ describe('dom-query', () => {
       const results = querySelectorAllDeep(document, '.item', { maxResults: 2 });
 
       expect(results).toHaveLength(2);
+    });
+
+    it('should handle child combinators and comma-separated selectors across shadow boundaries', () => {
+      const host = document.createElement('div');
+      host.className = 'shadow-host';
+      document.body.appendChild(host);
+      const shadow = host.attachShadow({ mode: 'open' });
+      shadow.innerHTML = `
+        <div class="direct-child"><span>Nested</span></div>
+        <div class="wrapper"><div class="direct-child">Deep</div></div>
+      `;
+
+      const directResults = querySelectorAllDeep(document, '.shadow-host > .direct-child');
+      expect(directResults).toHaveLength(1);
+      expect(directResults[0].textContent).toBe('Nested');
+
+      const commaResults = querySelectorAllDeep(
+        document,
+        '.shadow-host > .direct-child, .shadow-host .wrapper',
+      );
+      expect(commaResults).toHaveLength(2);
     });
   });
 

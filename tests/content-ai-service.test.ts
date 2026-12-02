@@ -318,4 +318,35 @@ describe('ContentAIService', () => {
     });
     expect(vi.getTimerCount()).toBe(0);
   });
+
+  it('enforces MAX_RECONNECT_ATTEMPTS when ports connect and immediately disconnect', async () => {
+    const service = new ContentAIService();
+    const promise = service.callAI({
+      type: 'AI_EXTRACT_CONTENT',
+      payload: { chunks: ['<div>comment</div>'] },
+    });
+    const rejection = expect(promise).rejects.toThrow(
+      'Port reconnection failed after max attempts',
+    );
+
+    const triggerLatestDisconnect = () => {
+      const latestListener = addDisconnectListener.mock.calls.at(-1)?.[0] as () => void;
+      latestListener();
+    };
+
+    // Simulate repeated connect-then-disconnect cycles without any server message
+    triggerLatestDisconnect();
+    for (let attempt = 0; attempt < AI.PORT.MAX_RECONNECT_ATTEMPTS; attempt++) {
+      const delay = Math.min(
+        AI.PORT.RECONNECT_BASE_DELAY_MS * Math.pow(AI.PORT.RECONNECT_BACKOFF_MULTIPLIER, attempt),
+        AI.PORT.RECONNECT_MAX_DELAY_MS,
+      );
+      await vi.advanceTimersByTimeAsync(delay);
+      triggerLatestDisconnect();
+    }
+
+    await rejection;
+    expect(connectMock).toHaveBeenCalledTimes(1 + AI.PORT.MAX_RECONNECT_ATTEMPTS);
+    expect(vi.getTimerCount()).toBe(0);
+  });
 });

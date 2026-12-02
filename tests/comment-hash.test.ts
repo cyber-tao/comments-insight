@@ -282,5 +282,13 @@ describe('comment-hash', () => {
       // Expect very few or no collisions
       expect(uniqueHashes.size).toBeGreaterThanOrEqual(990);
     });
+
+    it('preserves full 53-bit cyrb53 entropy instead of truncating to 32 bits', () => {
+      const hashes = Array.from({ length: 50 }, (_, idx) =>
+        generateCommentHash(createComment({ content: `entropy-sample-${idx}` })),
+      );
+      const maxNumeric = Math.max(...hashes.map((hash) => parseInt(hash, 36)));
+      expect(maxNumeric).toBeGreaterThan(0xffffffff);
+    });
   });
 });

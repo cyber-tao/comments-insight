@@ -353,13 +353,21 @@ export const ConfigSettings: React.FC<Props> = ({
 
   const handleSave = () => {
     if (tempConfig) {
+      const filterConfiguredFields = (fields: CrawlingConfig['fields']) =>
+        fields.filter((field) => field.rule.selector.trim().length > 0);
+      const cleanedFields = filterConfiguredFields(tempConfig.fields);
       const result = crawlingConfigSchema.safeParse({
         ...tempConfig,
+        fields: cleanedFields,
         loadMoreBtn: tempConfig.loadMoreBtn?.selector.trim() ? tempConfig.loadMoreBtn : undefined,
+        videoTime: tempConfig.videoTime?.selector.trim() ? tempConfig.videoTime : undefined,
+        postContent: tempConfig.postContent?.selector.trim() ? tempConfig.postContent : undefined,
+        postTime: tempConfig.postTime?.selector.trim() ? tempConfig.postTime : undefined,
         ...(tempConfig.replies
           ? {
               replies: {
                 ...tempConfig.replies,
+                fields: filterConfiguredFields(tempConfig.replies.fields),
                 expandBtn: tempConfig.replies.expandBtn?.selector.trim()
                   ? tempConfig.replies.expandBtn
                   : undefined,

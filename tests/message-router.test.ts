@@ -451,6 +451,51 @@ describe('MessageRouter', () => {
     ])('classifies only exact log transport types (%s)', (type, expected) => {
       expect(isLogMessageType(type)).toBe(expected);
     });
+
+    it('rejects privileged messages from content script senders while allowing extension page tabs', async () => {
+      const contentSender: chrome.runtime.MessageSender = {
+        id: 'test-extension-id',
+        url: 'https://example.com/post/123',
+        tab: { id: 42 } as chrome.tabs.Tab,
+      };
+      const extensionTabSender: chrome.runtime.MessageSender = {
+        id: 'test-extension-id',
+        url: 'chrome-extension://test-extension-id/src/options/index.html',
+        tab: { id: 99 } as chrome.tabs.Tab,
+      };
+
+      await expect(
+        router.handleMessage(
+          { type: MESSAGES.SAVE_SETTINGS, payload: { settings: { maxComments: 200 } } },
+          contentSender,
+        ),
+      ).rejects.toMatchObject({ code: ErrorCode.VALIDATION_ERROR });
+      await expect(
+        router.handleMessage({ type: MESSAGES.GET_HISTORY }, contentSender),
+      ).rejects.toMatchObject({ code: ErrorCode.VALIDATION_ERROR });
+      await expect(
+        router.handleMessage({ type: MESSAGES.CLEAR_ALL_HISTORY }, contentSender),
+      ).rejects.toMatchObject({ code: ErrorCode.VALIDATION_ERROR });
+      await expect(
+        router.handleMessage(
+          { type: MESSAGES.CLEAR_LOGS, payload: { kind: 'all' } },
+          contentSender,
+        ),
+      ).rejects.toMatchObject({ code: ErrorCode.VALIDATION_ERROR });
+
+      // Content script can still send allowed messages (PING, GET_SETTINGS, APPEND_SYSTEM_LOG)
+      await expect(router.handleMessage({ type: MESSAGES.PING }, contentSender)).resolves.toEqual({
+        pong: true,
+      });
+      await expect(
+        router.handleMessage({ type: MESSAGES.GET_SETTINGS }, contentSender),
+      ).resolves.toEqual({ maxComments: 100 });
+
+      // Extension pages opened in tabs keep full privileges
+      await expect(
+        router.handleMessage({ type: MESSAGES.GET_HISTORY }, extensionTabSender),
+      ).resolves.toEqual({ history: [] });
+    });
   });
 
   describe('handlePortMessage', () => {

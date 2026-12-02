@@ -16,6 +16,6 @@ export function generateCommentHash(comment: Comment): string {
   h2 =
     Math.imul(h2 ^ (h2 >>> 16), COMMENT_HASH.XOR_1) ^
     Math.imul(h1 ^ (h1 >>> 13), COMMENT_HASH.XOR_2);
-  const combined = (COMMENT_HASH.FINAL_MULT * (COMMENT_HASH.FINAL_MASK & h2) + (h1 >>> 0)) >>> 0;
+  const combined = COMMENT_HASH.FINAL_MULT * (COMMENT_HASH.FINAL_MASK & h2) + (h1 >>> 0);
   return combined.toString(COMMENT_HASH.RADIX);
 }

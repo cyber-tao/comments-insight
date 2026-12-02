@@ -65,7 +65,11 @@ chrome.runtime.onInstalled.addListener(() => {
     try {
       Logger.info('Comments Insight Extension installed');
       const settings = await getSettingsStore().getSettings();
-      Logger.debug('Settings initialized', { settings });
+      Logger.debug('Settings initialized', {
+        language: settings.language,
+        maxComments: settings.maxComments,
+        protocol: settings.aiModel?.protocol,
+      });
     } catch (error) {
       Logger.error('[Background] Failed to initialize settings on install', { error });
     }
@@ -91,7 +95,10 @@ chrome.runtime.onConnect.addListener((port) => {
 // Listen for messages from content scripts and popup
 chrome.runtime.onMessage.addListener((message: Message, sender, sendResponse) => {
   if (!isLogMessageType(message?.type)) {
-    Logger.debug('Message received', { message });
+    Logger.debug('Message received', {
+      type: message?.type,
+      fromTabId: sender?.tab?.id,
+    });
   }
   void (async () => {
     try {

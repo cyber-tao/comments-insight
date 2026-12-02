@@ -208,5 +208,14 @@ describe('Prompts Utils', () => {
       expect(extracted).toContain('Dashboard');
       expect(extracted).not.toContain('<think>');
     });
+
+    it('should preserve full HTML when body contains inline code backticks or literal </html> text', () => {
+      const raw =
+        '```html\n<!DOCTYPE html><html><body><p>User wrote ```inline``` and &lt;/html&gt; and </html> in quote</p></body></html>\n```';
+      const extracted = PromptBuilder.extractCleanHtml(raw);
+      expect(extracted.startsWith('<!DOCTYPE html>')).toBe(true);
+      expect(extracted.endsWith('</body></html>')).toBe(true);
+      expect(extracted).toContain('```inline```');
+    });
   });
 });

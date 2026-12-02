@@ -107,6 +107,27 @@ describe('Settings Handlers', () => {
       expect(result.settings).toBeDefined();
       expect(result.settings.maxComments).toBe(100);
     });
+
+    it('should redact apiKey and apiUrl when requested by a content script sender', async () => {
+      mockSettingsStore.getSettings.mockResolvedValue(mockSettings);
+      const contentContext = {
+        ...context,
+        sender: {
+          id: 'test-extension-id',
+          url: 'https://youtube.com/watch?v=123',
+          tab: { id: 7 } as chrome.tabs.Tab,
+        },
+      };
+
+      const result = await handleGetSettings({ type: 'GET_SETTINGS' }, contentContext);
+
+      expect(result.settings.aiModel.apiKey).toBe('');
+      expect(result.settings.aiModel.apiUrl).toBe('');
+      expect(result.settings.aiModel.contextWindowSize).toBe(
+        mockSettings.aiModel.contextWindowSize,
+      );
+      expect(result.settings.maxComments).toBe(mockSettings.maxComments);
+    });
   });
 
   describe('handleSaveSettings', () => {

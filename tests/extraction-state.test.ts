@@ -1,8 +1,13 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { isExtractionActive, setExtractionActive } from '../src/content/extractionState';
+import {
+  ExtractionStateManager,
+  isExtractionActive,
+  setExtractionActive,
+} from '../src/content/extractionState';
 import { TIMEOUT } from '../src/config/constants';
 
-const SAFETY_TIMEOUT_MS = TIMEOUT.MAX_AI_SECONDS * TIMEOUT.MS_PER_SEC;
+const SAFETY_TIMEOUT_MS =
+  TIMEOUT.EXTRACTION_TASK_COMPLETION_MS + TIMEOUT.EXTRACTION_SAFETY_MARGIN_MS;
 
 describe('extractionState', () => {
   afterEach(() => {
@@ -35,5 +40,17 @@ describe('extractionState', () => {
     vi.advanceTimersByTime(SAFETY_TIMEOUT_MS);
 
     expect(isExtractionActive()).toBe(false);
+  });
+
+  it('should abort the active controller when the safety timer expires', () => {
+    vi.useFakeTimers();
+    const manager = new ExtractionStateManager();
+    const { controller } = manager.beginTask('task_timeout', 'extract');
+
+    expect(controller.signal.aborted).toBe(false);
+    vi.advanceTimersByTime(SAFETY_TIMEOUT_MS);
+
+    expect(controller.signal.aborted).toBe(true);
+    expect(manager.isActive('task_timeout')).toBe(false);
   });
 });

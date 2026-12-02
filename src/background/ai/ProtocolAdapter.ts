@@ -137,15 +137,19 @@ class ResponseAccumulator {
 
   private updateUsage(value: unknown): void {
     this.usage = { ...this.usage, ...object(value) };
-    this.tokensUsed =
-      this.protocol === 'anthropic-messages'
-        ? tokens(this.usage.input_tokens) +
-          tokens(this.usage.output_tokens) +
-          tokens(this.usage.cache_creation_input_tokens) +
-          tokens(this.usage.cache_read_input_tokens)
-        : typeof this.usage.total_tokens === 'number'
-          ? tokens(this.usage.total_tokens)
-          : tokens(this.usage.input_tokens) + tokens(this.usage.output_tokens);
+    if (this.protocol === 'anthropic-messages') {
+      this.tokensUsed =
+        tokens(this.usage.input_tokens) +
+        tokens(this.usage.output_tokens) +
+        tokens(this.usage.cache_creation_input_tokens) +
+        tokens(this.usage.cache_read_input_tokens);
+    } else if (typeof this.usage.total_tokens === 'number') {
+      this.tokensUsed = tokens(this.usage.total_tokens);
+    } else {
+      const input = tokens(this.usage.input_tokens) || tokens(this.usage.prompt_tokens);
+      const output = tokens(this.usage.output_tokens) || tokens(this.usage.completion_tokens);
+      this.tokensUsed = input + output;
+    }
   }
 
   private responseText(data: JsonObject): string {
@@ -170,8 +174,12 @@ class ResponseAccumulator {
       );
     }
     const finalText = this.responseText(data);
-    // Completion events repeat the entire output already delivered by text deltas.
-    if (Array.isArray(data.output)) {
+    // Completion events repeat the entire output already delivered by text deltas;
+    // avoid wiping streamed delta text if a provider sends an empty output array.
+    if (
+      Array.isArray(data.output) &&
+      (finalText.length > 0 || !isEvent || this.content.length === 0)
+    ) {
       this.content = finalText;
       if (finalText && !this.chunksReceived) this.chunksReceived = 1;
     }
@@ -272,7 +280,13 @@ export async function readAIResponse(
 ): Promise<AIResponse> {
   const state = new ResponseAccumulator(protocol, apiKey, onProgress);
   if (!response.body) {
-    state.consumeJSON(await response.json());
+    let parsed: unknown;
+    try {
+      parsed = await response.json();
+    } catch {
+      throw createAIError(ErrorCode.AI_INVALID_RESPONSE, 'Malformed AI JSON response', {}, false);
+    }
+    state.consumeJSON(parsed);
     return state.result();
   }
 
@@ -346,7 +360,15 @@ export async function readAIResponse(
     }
     buffer += decoder.decode();
     drain(true);
-    if (mode === 'json') state.consumeJSON(JSON.parse(buffer));
+    if (mode === 'json') {
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(buffer);
+      } catch {
+        throw createAIError(ErrorCode.AI_INVALID_RESPONSE, 'Malformed AI JSON response', {}, false);
+      }
+      state.consumeJSON(parsed);
+    }
     return state.result();
   } catch (error) {
     await reader.cancel().catch(() => undefined);

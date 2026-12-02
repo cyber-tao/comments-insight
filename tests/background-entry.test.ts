@@ -263,7 +263,8 @@ describe('background entry wiring', () => {
 
     onMessage({ type: MESSAGES.PING }, sender, sendResponse);
     expect(backgroundMocks.loggerDebug).toHaveBeenCalledExactlyOnceWith('Message received', {
-      message: { type: MESSAGES.PING },
+      type: MESSAGES.PING,
+      fromTabId: sender.tab?.id,
     });
   });
 
@@ -327,7 +328,9 @@ describe('background entry wiring', () => {
     expect(backgroundMocks.loggerInfo).toHaveBeenCalledWith('Comments Insight Extension installed');
     await vi.waitFor(() => {
       expect(backgroundMocks.loggerDebug).toHaveBeenCalledWith('Settings initialized', {
-        settings,
+        language: 'de',
+        maxComments: undefined,
+        protocol: undefined,
       });
     });
   });

@@ -205,4 +205,35 @@ describe('sandbox report renderer', () => {
     dispatchSandboxMessage({ type: 'SET_THEME', theme: 'dark' }, null);
     expect(document.documentElement.dataset.theme).toBe('light');
   });
+
+  it('strips SVG foreignObject, data:image/svg+xml, meta CSP, and CSS remote imports', () => {
+    renderReport(`
+      <style>
+        @import url("https://evil.test/leak.css");
+        .card { background: url("https://evil.test/pixel.png"); color: green; }
+      </style>
+      <meta id="evil-csp" http-equiv="Content-Security-Policy" content="default-src *">
+      <svg id="chart">
+        <rect width="10" height="10"></rect>
+        <foreignObject id="evil-fo"><div>payload</div></foreignObject>
+        <animate attributeName="href" values="javascript:alert(1)"></animate>
+      </svg>
+      <img id="svg-data" src="data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=">
+      <div id="inline-bg" style="background-image: url('https://evil.test/track.png'); color: blue;">Ok</div>
+    `);
+
+    const reportRoot = getReportRoot();
+    const injectedStyle = document.head.querySelector(dynamicStyleSelector)?.textContent || '';
+    expect(injectedStyle).not.toContain('@import');
+    expect(injectedStyle).not.toContain('https://evil.test');
+    expect(injectedStyle).toContain('color: green');
+    expect(reportRoot.querySelector('#evil-csp')).toBeNull();
+    expect(reportRoot.querySelector('#chart rect')).not.toBeNull();
+    expect(reportRoot.querySelector('#evil-fo')).toBeNull();
+    expect(reportRoot.querySelector('animate')).toBeNull();
+    expect(reportRoot.querySelector('#svg-data')?.hasAttribute('src')).toBe(false);
+    expect(reportRoot.querySelector('#inline-bg')?.getAttribute('style')).not.toContain(
+      'https://evil.test',
+    );
+  });
 });

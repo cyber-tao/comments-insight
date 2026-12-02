@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { CommentAnalyzer } from '../src/background/ai/CommentAnalyzer';
 import type { AIService } from '../src/background/AIService';
 import type { AIRequest, Comment } from '../src/types';
-import { AI } from '../src/config/constants';
+import { AI, TEXT } from '../src/config/constants';
 import { ErrorCode } from '../src/utils/errors';
 import { Tokenizer } from '../src/utils/tokenizer';
 import { mockAIConfig, mockComment } from './fixtures';
@@ -206,5 +206,29 @@ describe('Dynamic report context budget', () => {
       analyzer.generateDynamicHtml(markdown, config, '{analysis_markdown}', 'en-US'),
     ).rejects.toMatchObject({ code: ErrorCode.INVALID_CONFIG, retryable: false });
     expect(callAI).not.toHaveBeenCalled();
+  });
+
+  it('truncates dense CJK comments accurately to fit within the token budget', async () => {
+    const { analyzer, callAI } = setup();
+    callAI.mockResolvedValue({
+      content: '# Summary',
+      tokensUsed: 10,
+      finishReason: 'stop',
+    });
+    const config = compactConfig();
+    const denseCjkComment = mockComment({
+      id: 'cjk-long',
+      content: '这是一段非常长的中文评论内容用于测试令牌预算截断逻辑'.repeat(400),
+    });
+
+    const result = await analyzer.analyzeComments([denseCjkComment], config, '{comments_data}');
+
+    expect(result.markdown).toBe('# Summary');
+    expect(callAI).toHaveBeenCalledOnce();
+    const request = callAI.mock.calls[0][0];
+    expect(request.prompt).toContain(TEXT.TRUNCATED_SUFFIX);
+    expect(requestTokens(request)).toBeLessThanOrEqual(
+      config.contextWindowSize - config.maxOutputTokens! - AI.INPUT_TOKEN_BUFFER,
+    );
   });
 });

@@ -40,10 +40,13 @@ class ExtractionStateManager {
 
     this.clearSafetyTimer();
     this.safetyTimer = setTimeout(() => {
-      this.active = false;
-      this.activeTaskId = null;
-      this.activeTaskType = null;
-      this.abortController = null;
+      if (this.abortController === controller) {
+        controller.abort();
+        this.active = false;
+        this.activeTaskId = null;
+        this.activeTaskType = null;
+        this.abortController = null;
+      }
       this.safetyTimer = null;
     }, SAFETY_TIMEOUT_MS);
 

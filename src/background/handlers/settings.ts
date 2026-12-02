@@ -2,6 +2,7 @@ import { Message, CrawlingConfig } from '@/types';
 import { HandlerContext, SettingsResponse, SuccessResponse } from './types';
 import { Logger } from '@/utils/logger';
 import { ExtensionError, ErrorCode } from '@/utils/errors';
+import { isContentScriptSender } from '../MessageRouter';
 
 export async function handleGetSettings(
   _message: Extract<Message, { type: 'GET_SETTINGS' }>,
@@ -9,7 +10,26 @@ export async function handleGetSettings(
 ): Promise<SettingsResponse> {
   Logger.debug('[SettingsHandler] Getting settings');
   const settings = await context.settingsStore.getSettings();
-  Logger.debug('[SettingsHandler] Settings retrieved', { settings });
+  const isContentSender = isContentScriptSender(context.sender);
+  Logger.debug('[SettingsHandler] Settings retrieved', {
+    language: settings.language,
+    maxComments: settings.maxComments,
+    protocol: settings.aiModel?.protocol,
+    hasApiKey: Boolean(settings.aiModel?.apiKey),
+    redactedForContentScript: isContentSender,
+  });
+  if (isContentSender) {
+    return {
+      settings: {
+        ...settings,
+        aiModel: {
+          ...settings.aiModel,
+          apiKey: '',
+          apiUrl: '',
+        },
+      },
+    };
+  }
   return { settings };
 }
 

@@ -129,8 +129,13 @@ export class SettingsStore {
 
       if (Object.keys(settings).length === 0) {
         Logger.info('[SettingsStore] No settings found, using defaults');
-        await this._saveSettings(DEFAULT_SETTINGS);
-        return DEFAULT_SETTINGS;
+        await this.saveMutex.withLock(async () => {
+          const latest = await chrome.storage.local.get(STORAGE.SETTINGS_KEY);
+          if (Object.keys(sanitizeStoredSettings(latest[STORAGE.SETTINGS_KEY])).length === 0) {
+            await this._saveSettings(structuredClone(DEFAULT_SETTINGS));
+          }
+        });
+        return structuredClone(DEFAULT_SETTINGS);
       }
 
       const merged = this.mergeSettingsWithDefaults(settings);
@@ -455,10 +460,20 @@ export class SettingsStore {
         );
       }
 
-      if (
+      const incomingApiKey =
+        sanitizedSettings.aiModel &&
+        Object.prototype.hasOwnProperty.call(sanitizedSettings.aiModel, 'apiKey')
+          ? sanitizedSettings.aiModel.apiKey
+          : undefined;
+      if (typeof incomingApiKey === 'string' && incomingApiKey.length > 0) {
+        updatedSettings.aiModel = {
+          ...updatedSettings.aiModel,
+          apiKey: await this.encryptionService.encrypt(incomingApiKey),
+        } as AIConfig;
+      } else if (
         typeof updatedSettings.aiModel.apiKey === 'string' &&
         updatedSettings.aiModel.apiKey.length > 0 &&
-        !updatedSettings.aiModel.apiKey.startsWith('enc:')
+        !updatedSettings.aiModel.apiKey.startsWith(SECURITY.ENCRYPTION_PREFIX)
       ) {
         updatedSettings.aiModel = {
           ...updatedSettings.aiModel,

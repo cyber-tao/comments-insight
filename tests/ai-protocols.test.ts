@@ -357,4 +357,50 @@ describe('Anthropic parsing', () => {
       finishReason: 'stop',
     });
   });
+
+  it('falls back to prompt_tokens + completion_tokens when total_tokens is absent', async () => {
+    const response = Response.json({
+      choices: [{ message: { content: 'Done' }, finish_reason: 'stop' }],
+      usage: { prompt_tokens: 12, completion_tokens: 8 },
+    });
+    expect(await read(response, 'openai-chat-completions')).toEqual({
+      content: 'Done',
+      tokensUsed: 20,
+      finishReason: 'stop',
+    });
+  });
+
+  it('preserves streamed responses text when response.completed carries an empty output array', async () => {
+    const response = stream(
+      frame('response.output_text.delta', { delta: 'Hello ' }) +
+        frame('response.output_text.delta', { delta: 'world' }) +
+        frame('response.completed', {
+          response: { status: 'completed', output: [], usage: { total_tokens: 15 } },
+        }),
+    );
+    expect(await read(response, 'openai-responses')).toEqual({
+      content: 'Hello world',
+      tokensUsed: 15,
+      finishReason: 'stop',
+    });
+  });
+
+  it('wraps malformed JSON responses as non-retryable AI_INVALID_RESPONSE', async () => {
+    const brokenStreamResponse = new Response('{"choices": [truncated', {
+      headers: { 'content-type': 'application/json' },
+    });
+    await expect(read(brokenStreamResponse, 'openai-chat-completions')).rejects.toMatchObject({
+      code: ErrorCode.AI_INVALID_RESPONSE,
+      retryable: false,
+    });
+
+    const brokenNoBodyResponse = {
+      body: null,
+      json: vi.fn().mockRejectedValue(new SyntaxError('Unexpected token')),
+    } as unknown as Response;
+    await expect(read(brokenNoBodyResponse, 'openai-chat-completions')).rejects.toMatchObject({
+      code: ErrorCode.AI_INVALID_RESPONSE,
+      retryable: false,
+    });
+  });
 });

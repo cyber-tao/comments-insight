@@ -570,7 +570,8 @@ export class ConfiguredStrategy implements ExtractionStrategy {
     const expandBtn = this.findEligibleExpandButton(node, replyConfig, budget);
     if (!expandBtn) return;
 
-    budget.clickedExpandSnapshots.set(expandBtn, this.getButtonSnapshot(expandBtn));
+    const beforeSnapshot = this.getButtonSnapshot(expandBtn);
+    budget.clickedExpandSnapshots.set(expandBtn, beforeSnapshot);
     this.reportProgress(budget, 'expanding');
     state.scrolledForExpand = true;
 
@@ -582,11 +583,25 @@ export class ConfiguredStrategy implements ExtractionStrategy {
       node.depth > 0,
     );
     node.expandClicks += 1;
+    const beforeChildCount = node.children.length;
+    await this.scanVisibleChildren(node, 2, replyConfig, budget, state);
+    const addedUniqueChildren = node.children.length > beforeChildCount;
+
     if (!expanded) {
       budget.failedExpandButtons.add(expandBtn);
+    } else if (
+      addedUniqueChildren &&
+      expandBtn.isConnected &&
+      expandBtn.getAttribute('aria-expanded') !== 'true' &&
+      this.getButtonSnapshot(expandBtn) === beforeSnapshot &&
+      this.isPaginationExpandButton(expandBtn)
+    ) {
+      // Pagination buttons (e.g. "Show more replies") keep the same label
+      // across pages; clear the snapshot guard when clicking actually loaded
+      // new unique replies so subsequent pages can be expanded.
+      budget.clickedExpandSnapshots.delete(expandBtn);
     }
 
-    await this.scanVisibleChildren(node, 2, replyConfig, budget, state);
     this.enqueueExpandIfEligible(node, replyConfig, budget, state);
   }
 
@@ -1326,11 +1341,29 @@ export class ConfiguredStrategy implements ExtractionStrategy {
     return `${(button.textContent || '').trim()}|${button.getAttribute('aria-label') || ''}|${button.getAttribute('href') || ''}`;
   }
 
+  private isPaginationExpandButton(button: HTMLElement): boolean {
+    const label = `${(button.textContent || '').trim()} ${button.getAttribute('aria-label') || ''}`
+      .trim()
+      .toLowerCase();
+    return /\b(more|next|load)\b|更多|加载|もっと|더 보기|weiter|plus|más/i.test(label);
+  }
+
+  private isCollapseToggleButton(button: HTMLElement): boolean {
+    if (button.getAttribute('aria-expanded') === 'true') {
+      return true;
+    }
+    const label = `${(button.textContent || '').trim()} ${button.getAttribute('aria-label') || ''}`
+      .trim()
+      .toLowerCase();
+    return /^(hide|collapse)\b|收起|隐藏|折りたたむ|숨기기/i.test(label);
+  }
+
   private canExpandReplies(button: HTMLElement): boolean {
     return (
       button.isConnected &&
       !button.matches(':disabled, [aria-disabled="true"]') &&
       !button.closest('[hidden]') &&
+      !this.isCollapseToggleButton(button) &&
       button.checkVisibility?.({ checkVisibilityCSS: true }) !== false
     );
   }

@@ -1,55 +1,5 @@
 // Manifest V3 Sandboxed Dynamic Report Renderer
-
-const BLOCKED_ELEMENT_NAMES = new Set([
-  'applet',
-  'audio',
-  'base',
-  'embed',
-  'form',
-  'frame',
-  'frameset',
-  'iframe',
-  'link',
-  'object',
-  'portal',
-  'source',
-  'track',
-  'video',
-]);
-
-const BLOCKED_ATTRIBUTES = new Set([
-  'action',
-  'formaction',
-  'formenctype',
-  'formmethod',
-  'formnovalidate',
-  'formtarget',
-  'srcdoc',
-  'target',
-]);
-
-const URL_ATTRIBUTES = new Set([
-  'archive',
-  'background',
-  'cite',
-  'classid',
-  'codebase',
-  'data',
-  'dynsrc',
-  'href',
-  'icon',
-  'imagesrcset',
-  'longdesc',
-  'lowsrc',
-  'manifest',
-  'ping',
-  'poster',
-  'profile',
-  'src',
-  'srcset',
-  'usemap',
-  'xlink:href',
-]);
+import { sanitizeReportDom } from '@/utils/html-sanitizer';
 
 function applySandboxTheme(theme: unknown): void {
   if (theme !== 'light' && theme !== 'dark') return;
@@ -64,75 +14,6 @@ function cleanPreviousReport(): void {
   const reportRoot = document.getElementById('report-root');
   if (reportRoot) {
     reportRoot.replaceChildren();
-  }
-}
-
-function isRefreshMeta(element: Element): boolean {
-  return (
-    element.localName.toLowerCase() === 'meta' &&
-    element.getAttribute('http-equiv')?.trim().toLowerCase() === 'refresh'
-  );
-}
-
-function isAllowedImageSource(value: string): boolean {
-  const normalizedValue = value.trim().toLowerCase();
-  return normalizedValue.startsWith('data:') || normalizedValue.startsWith('blob:');
-}
-
-function sanitizeElementAttributes(element: Element): void {
-  const tagName = element.localName.toLowerCase();
-
-  for (const attribute of Array.from(element.attributes)) {
-    const attributeName = attribute.name.toLowerCase();
-
-    if (attributeName.startsWith('on') || BLOCKED_ATTRIBUTES.has(attributeName)) {
-      element.removeAttribute(attribute.name);
-      continue;
-    }
-
-    if (tagName === 'img' && attributeName === 'src') {
-      if (isAllowedImageSource(attribute.value)) {
-        element.setAttribute(attribute.name, attribute.value.trim());
-      } else {
-        element.removeAttribute(attribute.name);
-      }
-      continue;
-    }
-
-    if (tagName === 'a' && attributeName === 'href') {
-      const href = attribute.value.trim();
-      if (href.startsWith('#')) {
-        element.setAttribute(attribute.name, href);
-      } else {
-        element.removeAttribute(attribute.name);
-      }
-      continue;
-    }
-
-    if (URL_ATTRIBUTES.has(attributeName)) {
-      element.removeAttribute(attribute.name);
-    }
-  }
-}
-
-function sanitizeReportDom(root: ParentNode, removeScripts: boolean = false): void {
-  for (const element of Array.from(root.querySelectorAll('*'))) {
-    const tagName = element.localName.toLowerCase();
-
-    if (
-      BLOCKED_ELEMENT_NAMES.has(tagName) ||
-      isRefreshMeta(element) ||
-      (removeScripts && tagName === 'script')
-    ) {
-      element.remove();
-      continue;
-    }
-
-    sanitizeElementAttributes(element);
-
-    if (tagName === 'template') {
-      sanitizeReportDom((element as HTMLTemplateElement).content, true);
-    }
   }
 }
 
@@ -195,7 +76,7 @@ function renderReport(rawHtml: string, errorTitle: string, errorMessage: string)
   try {
     const parser = new DOMParser();
     const doc = parser.parseFromString(rawHtml, 'text/html');
-    sanitizeReportDom(doc, true);
+    sanitizeReportDom(doc);
 
     // 1. Extract and inject <style> tags
     const styleTags = Array.from(doc.querySelectorAll('style'));

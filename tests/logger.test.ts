@@ -209,4 +209,20 @@ describe('Logger', () => {
       expect(mockStorageRemove).not.toHaveBeenCalled();
     },
   );
+
+  it('redacts modern hyphenated provider API keys in log text', async () => {
+    const { sanitizeLogText } = await import('../src/utils/log-sanitize');
+    const openaiProjectKey = 'sk-proj-abcDEF1234567890_xyz-9876543210';
+    const anthropicKey = 'sk-ant-api03-abcDEF1234567890_xyz-9876543210';
+    const googleKey = 'AIzaSyD1234567890abcdefGHIJKLMNOPQRSTUV';
+
+    const sanitized = sanitizeLogText(
+      `keys: ${openaiProjectKey} ${anthropicKey} ${googleKey} x-api-key: secret_token_1234567890`,
+    );
+
+    expect(sanitized).not.toContain(openaiProjectKey);
+    expect(sanitized).not.toContain(anthropicKey);
+    expect(sanitized).not.toContain(googleKey);
+    expect(sanitized).not.toContain('secret_token_1234567890');
+  });
 });

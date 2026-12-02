@@ -364,4 +364,42 @@ describe('ConfigSettings', () => {
       window.history.replaceState(null, '', '/');
     }
   });
+
+  it('strips empty optional standard fields before schema validation on save', () => {
+    const onSettingsChange = vi.fn();
+    const configWithEmptyOptionalFields = createConfig({
+      domain: 'partial.example.com',
+      siteName: 'Partial',
+      fields: [
+        { name: 'username', rule: { selector: '.author', type: 'css' } },
+        { name: 'content', rule: { selector: '.body', type: 'css' } },
+        { name: 'timestamp', rule: { selector: '', type: 'css' } },
+        { name: 'likes', rule: { selector: '   ', type: 'css' } },
+      ],
+    });
+
+    render(
+      <ConfigSettings
+        settings={createSettings([configWithEmptyOptionalFields])}
+        onSettingsChange={onSettingsChange}
+        showToast={showToast}
+        confirm={vi.fn(async () => true)}
+      />,
+    );
+
+    fireEvent.click(screen.getByText('options.crawlingConfigs.edit'));
+    fireEvent.click(screen.getByText('editor-save'));
+
+    expect(onSettingsChange).toHaveBeenCalledWith({
+      crawlingConfigs: [
+        expect.objectContaining({
+          domain: 'partial.example.com',
+          fields: [
+            { name: 'username', rule: { selector: '.author', type: 'css' } },
+            { name: 'content', rule: { selector: '.body', type: 'css' } },
+          ],
+        }),
+      ],
+    });
+  });
 });

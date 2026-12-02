@@ -28,6 +28,21 @@ const CONTENT_ONLY_MESSAGE_TYPES = new Set<string>([
   MESSAGES.GET_PLATFORM_INFO,
   MESSAGES.GET_DOM_STRUCTURE,
 ]);
+const CONTENT_ALLOWED_MESSAGE_TYPES = new Set<string>([
+  MESSAGES.PING,
+  MESSAGES.APPEND_SYSTEM_LOG,
+  MESSAGES.GET_SETTINGS,
+  MESSAGES.GET_CRAWLING_CONFIG,
+  MESSAGES.SAVE_CRAWLING_CONFIG,
+  MESSAGES.UPDATE_FIELD_VALIDATION,
+  MESSAGES.CACHE_SELECTOR,
+  MESSAGES.EXTRACTION_PROGRESS,
+  MESSAGES.EXTRACTION_COMPLETED,
+  MESSAGES.CONFIG_GENERATION_COMPLETED,
+  MESSAGES.AI_ANALYZE_STRUCTURE,
+  MESSAGES.AI_EXTRACT_CONTENT,
+  MESSAGES.GENERATE_CRAWLING_CONFIG,
+]);
 const KNOWN_MESSAGE_TYPES = new Set<string>(
   Object.values(MESSAGES).filter((type) => !CONTENT_ONLY_MESSAGE_TYPES.has(type)),
 );
@@ -37,6 +52,34 @@ export function isLogMessageType(type: unknown): boolean {
     type === MESSAGES.DELETE_LOG ||
     type === MESSAGES.CLEAR_LOGS
   );
+}
+
+/**
+ * Determine whether a message sender originates from a web page content script
+ * rather than an extension-privileged context (popup, options, history, logs, service worker).
+ *
+ * Extension pages opened in tabs (e.g. options/history/logs) carry `sender.tab`
+ * with an extension-origin `sender.url` (`chrome-extension://<id>/...`), while
+ * injected content scripts carry a non-extension `sender.url` (e.g. `https://...`).
+ */
+export function isContentScriptSender(sender?: chrome.runtime.MessageSender): boolean {
+  if (!sender) {
+    return false;
+  }
+  const extensionOriginPrefix =
+    typeof chrome !== 'undefined' && chrome.runtime?.id
+      ? `chrome-extension://${chrome.runtime.id}/`
+      : 'chrome-extension://';
+  const senderUrl = sender.url ?? sender.origin;
+  if (typeof senderUrl === 'string' && senderUrl.length > 0) {
+    if (senderUrl.startsWith(extensionOriginPrefix)) {
+      return false;
+    }
+    if (sender.tab) {
+      return true;
+    }
+  }
+  return false;
 }
 
 function isKnownMessageType(type: unknown): type is Message['type'] {
@@ -256,6 +299,17 @@ export class MessageRouter {
   ): Promise<unknown> {
     await this.ensureReady();
     const validatedMessage = validateMessagePayload(message);
+
+    if (
+      isContentScriptSender(sender) &&
+      !CONTENT_ALLOWED_MESSAGE_TYPES.has(validatedMessage.type)
+    ) {
+      throw new ExtensionError(
+        ErrorCode.VALIDATION_ERROR,
+        `Message type ${validatedMessage.type} is not permitted from content script senders`,
+        { type: validatedMessage.type },
+      );
+    }
 
     // Logging its own transport would enqueue another log indefinitely.
     if (validatedMessage.type === MESSAGES.APPEND_SYSTEM_LOG) {

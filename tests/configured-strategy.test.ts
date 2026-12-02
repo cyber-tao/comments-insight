@@ -1048,6 +1048,68 @@ describe('ConfiguredStrategy', () => {
     expect(document.querySelector('#exp-r1-b2')).not.toBeNull();
   });
 
+  it('clicks pagination expand buttons repeatedly across pages while ignoring Hide replies toggles', async () => {
+    document.body.innerHTML = `
+      <section id="comments-root">
+        <article class="comment-item" id="root-1">
+          <b class="user">Root 1</b><p class="text">Paginated replies</p>
+          <div class="reply-container">
+            <button class="expand" id="show-more">Show more replies</button>
+          </div>
+        </article>
+        <article class="comment-item" id="root-2">
+          <b class="user">Root 2</b><p class="text">Toggle replies</p>
+          <div class="reply-container">
+            <button class="expand" id="toggle-btn" aria-expanded="false">View replies</button>
+          </div>
+        </article>
+      </section>
+    `;
+
+    const showMore = document.querySelector<HTMLButtonElement>('#show-more')!;
+    let page = 0;
+    showMore.addEventListener('click', () => {
+      page += 1;
+      const container = showMore.closest('.reply-container')!;
+      container.insertAdjacentHTML(
+        'beforeend',
+        `<article class="reply-item"><b class="user">Page_${page}</b><p class="text">Page reply ${page}</p></article>`,
+      );
+      if (page >= 2) {
+        showMore.remove();
+      }
+    });
+
+    const toggleBtn = document.querySelector<HTMLButtonElement>('#toggle-btn')!;
+    let toggleClicks = 0;
+    toggleBtn.addEventListener('click', () => {
+      toggleClicks += 1;
+      toggleBtn.setAttribute('aria-expanded', 'true');
+      toggleBtn.textContent = 'Hide replies';
+      toggleBtn
+        .closest('.reply-container')!
+        .insertAdjacentHTML(
+          'beforeend',
+          `<article class="reply-item"><b class="user">Toggled</b><p class="text">Expanded once</p></article>`,
+        );
+    });
+
+    const config = createConfig();
+    config.replies!.expandBtn = { type: 'css', selector: '.expand' };
+
+    const comments = await executeStrategy(
+      new ConfiguredStrategy(mockPageController, config),
+      10,
+      undefined,
+      3,
+    );
+
+    expect(page).toBe(2);
+    expect(toggleClicks).toBe(1);
+    expect(comments[0].replies.map((r) => r.username)).toEqual(['Page_1', 'Page_2']);
+    expect(comments[1].replies.map((r) => r.username)).toEqual(['Toggled']);
+  });
+
   it('spills remaining budget fairly into nested replies when only two roots exist', async () => {
     const makeReplyTree = (prefix: string) =>
       Array.from(

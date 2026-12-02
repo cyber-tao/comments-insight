@@ -355,19 +355,59 @@ export class CommentAnalyzer {
           availableTokens,
         });
 
-        if (contentExceedsCharBudget) {
+        if (typeof comment.content === 'string' && comment.content.length > 0) {
           const originalLength = comment.content.length;
-          commentForBatch = {
+          // Start from the char heuristic, then shrink via binary search if dense
+          // scripts (e.g. CJK at 1.5 tokens/char) still exceed the token budget.
+          const candidate = {
             ...comment,
-            content: comment.content.substring(0, maxContentChars) + TEXT.TRUNCATED_SUFFIX,
+            content:
+              (contentExceedsCharBudget
+                ? comment.content.substring(0, maxContentChars)
+                : comment.content) + (contentExceedsCharBudget ? TEXT.TRUNCATED_SUFFIX : ''),
           };
-          commentTokens = PromptBuilder.estimateTokensForComment(commentForBatch);
+          const candidateTokens = PromptBuilder.estimateTokensForComment(candidate);
+          if (candidateTokens > availableTokens) {
+            const emptyRootTokens = PromptBuilder.estimateTokensForComment({
+              ...comment,
+              content: TEXT.TRUNCATED_SUFFIX,
+            });
+            if (emptyRootTokens <= availableTokens) {
+              let low = 0;
+              let high = Math.min(originalLength, maxContentChars);
+              while (low < high) {
+                const mid = Math.ceil((low + high) / 2);
+                const probe = {
+                  ...comment,
+                  content: comment.content.substring(0, mid) + TEXT.TRUNCATED_SUFFIX,
+                };
+                if (PromptBuilder.estimateTokensForComment(probe) <= availableTokens) {
+                  low = mid;
+                } else {
+                  high = mid - 1;
+                }
+              }
+              commentForBatch = {
+                ...comment,
+                content: comment.content.substring(0, low) + TEXT.TRUNCATED_SUFFIX,
+              };
+              commentTokens = PromptBuilder.estimateTokensForComment(commentForBatch);
+            } else {
+              commentForBatch = candidate;
+              commentTokens = candidateTokens;
+            }
+          } else {
+            commentForBatch = candidate;
+            commentTokens = candidateTokens;
+          }
 
-          Logger.info('[CommentAnalyzer] Comment truncated', {
-            originalLength,
-            newLength: commentForBatch.content.length,
-            newTokens: commentTokens,
-          });
+          if (commentForBatch.content !== comment.content) {
+            Logger.info('[CommentAnalyzer] Comment truncated', {
+              originalLength,
+              newLength: commentForBatch.content.length,
+              newTokens: commentTokens,
+            });
+          }
         }
 
         if (commentTokens > availableTokens) {

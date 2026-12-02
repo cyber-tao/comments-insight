@@ -43,6 +43,7 @@ export class ContentAIService {
       return;
     }
 
+    this.clearReconnectTimer();
     this.portState = 'connecting';
 
     try {
@@ -50,7 +51,6 @@ export class ContentAIService {
       this.port.onDisconnect.addListener(this.handleDisconnect);
       this.port.onMessage.addListener(this.handleMessage);
       this.portState = 'connected';
-      this.reconnectAttempts = 0;
       Logger.debug('[ContentAIService] Port connected');
     } catch (e) {
       this.portState = 'disconnected';
@@ -106,6 +106,7 @@ export class ContentAIService {
   }
 
   private handleMessage = (msg: PortMessageResponse | PortActivityMessage): void => {
+    this.reconnectAttempts = 0;
     const pending = this.pendingRequests.get(msg.id);
     if (!pending) {
       Logger.warn('[ContentAIService] Received response for unknown request', { id: msg.id });

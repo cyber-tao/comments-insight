@@ -67,7 +67,103 @@ function addDeepQueryResult(context: DeepQueryContext, element: Element): void {
   context.results.push(element);
 }
 
-function collectDeepQueryResults(
+function splitSelectorList(selector: string): string[] {
+  const parts: string[] = [];
+  let inAttr = false;
+  let parenDepth = 0;
+  let quote: '"' | "'" | null = null;
+  let start = 0;
+
+  for (let i = 0; i < selector.length; i++) {
+    const char = selector[i];
+    if (quote) {
+      if (char === '\\') {
+        i++;
+      } else if (char === quote) {
+        quote = null;
+      }
+      continue;
+    }
+    if (char === '"' || char === "'") {
+      quote = char;
+      continue;
+    }
+    if (char === '[') {
+      inAttr = true;
+      continue;
+    }
+    if (char === ']') {
+      inAttr = false;
+      continue;
+    }
+    if (char === '(') {
+      parenDepth++;
+      continue;
+    }
+    if (char === ')') {
+      parenDepth = Math.max(parenDepth - 1, 0);
+      continue;
+    }
+    if (!inAttr && parenDepth === 0 && char === ',') {
+      const part = selector.slice(start, i).trim();
+      if (part) parts.push(part);
+      start = i + 1;
+    }
+  }
+
+  const tail = selector.slice(start).trim();
+  if (tail) parts.push(tail);
+  return parts;
+}
+
+function safeMatches(element: Element, selector: string): boolean {
+  try {
+    return element.matches(selector);
+  } catch {
+    return false;
+  }
+}
+
+function collectDirectChildSelectorDeep(
+  parent: Element | ShadowRoot,
+  restSelector: string,
+  context: DeepQueryContext,
+): void {
+  const nextSplit = splitSelector(restSelector);
+  const directChildren = Array.from(parent.children);
+  for (const child of directChildren) {
+    if (shouldStopDeepQuery(context)) {
+      return;
+    }
+    if (!nextSplit.rest) {
+      if (safeMatches(child, nextSplit.current)) {
+        addDeepQueryResult(context, child);
+      }
+      continue;
+    }
+    if (!safeMatches(child, nextSplit.current)) {
+      continue;
+    }
+    if (!visitDeepQueryElement(context)) {
+      return;
+    }
+    if (nextSplit.combinator === '>') {
+      collectDirectChildSelectorDeep(child, nextSplit.rest, context);
+      const childShadow = getShadowRoot(child);
+      if (childShadow) {
+        collectDirectChildSelectorDeep(childShadow, nextSplit.rest, context);
+      }
+    } else {
+      collectSingleSelectorDeep(child, nextSplit.rest, context);
+      const childShadow = getShadowRoot(child);
+      if (childShadow) {
+        collectSingleSelectorDeep(childShadow, nextSplit.rest, context);
+      }
+    }
+  }
+}
+
+function collectSingleSelectorDeep(
   root: Document | Element | ShadowRoot,
   selector: string,
   context: DeepQueryContext,
@@ -84,7 +180,7 @@ function collectDeepQueryResults(
   }
 
   if (root instanceof Element && root.shadowRoot) {
-    collectDeepQueryResults(root.shadowRoot, selector, context);
+    collectSingleSelectorDeep(root.shadowRoot, selector, context);
   }
 
   const split = splitSelector(selector);
@@ -93,10 +189,18 @@ function collectDeepQueryResults(
       if (!visitDeepQueryElement(context)) {
         return;
       }
-      collectDeepQueryResults(candidate, split.rest, context);
-      const shadowRoot = getShadowRoot(candidate);
-      if (shadowRoot) {
-        collectDeepQueryResults(shadowRoot, split.rest, context);
+      if (split.combinator === '>') {
+        collectDirectChildSelectorDeep(candidate, split.rest, context);
+        const shadowRoot = getShadowRoot(candidate);
+        if (shadowRoot) {
+          collectDirectChildSelectorDeep(shadowRoot, split.rest, context);
+        }
+      } else {
+        collectSingleSelectorDeep(candidate, split.rest, context);
+        const shadowRoot = getShadowRoot(candidate);
+        if (shadowRoot) {
+          collectSingleSelectorDeep(shadowRoot, split.rest, context);
+        }
       }
       if (shouldStopDeepQuery(context)) {
         return;
@@ -114,8 +218,22 @@ function collectDeepQueryResults(
       if (!visitDeepQueryElement(context)) {
         return;
       }
-      collectDeepQueryResults(shadowRoot, selector, context);
+      collectSingleSelectorDeep(shadowRoot, selector, context);
     }
+    if (shouldStopDeepQuery(context)) {
+      return;
+    }
+  }
+}
+
+function collectDeepQueryResults(
+  root: Document | Element | ShadowRoot,
+  selector: string,
+  context: DeepQueryContext,
+): void {
+  const selectors = splitSelectorList(selector);
+  for (const singleSelector of selectors) {
+    collectSingleSelectorDeep(root, singleSelector, context);
     if (shouldStopDeepQuery(context)) {
       return;
     }
@@ -192,13 +310,30 @@ export function queryXPathAll(root: Document | Element | ShadowRoot, selector: s
   }
 }
 
-export function splitSelector(selector: string): { current: string; rest?: string } {
+export function splitSelector(selector: string): {
+  current: string;
+  rest?: string;
+  combinator?: ' ' | '>';
+} {
   const trimmed = selector.trim();
   let inAttr = false;
   let parenDepth = 0;
+  let quote: '"' | "'" | null = null;
 
   for (let i = 0; i < trimmed.length; i++) {
     const char = trimmed[i];
+    if (quote) {
+      if (char === '\\') {
+        i++;
+      } else if (char === quote) {
+        quote = null;
+      }
+      continue;
+    }
+    if (char === '"' || char === "'") {
+      quote = char;
+      continue;
+    }
     if (char === '[') {
       inAttr = true;
       continue;
@@ -220,16 +355,30 @@ export function splitSelector(selector: string): { current: string; rest?: strin
       continue;
     }
 
-    if (char === '>' || char === ' ') {
-      let nextIndex = i + 1;
-      while (nextIndex < trimmed.length && trimmed[nextIndex] === ' ') {
+    if (char === '>' || /\s/.test(char)) {
+      let nextIndex = i;
+      let combinator: ' ' | '>' = ' ';
+      while (nextIndex < trimmed.length && /\s/.test(trimmed[nextIndex])) {
         nextIndex++;
+      }
+      if (trimmed[nextIndex] === '>') {
+        combinator = '>';
+        nextIndex++;
+        while (nextIndex < trimmed.length && /\s/.test(trimmed[nextIndex])) {
+          nextIndex++;
+        }
+      } else if (char === '>') {
+        combinator = '>';
+        nextIndex = i + 1;
+        while (nextIndex < trimmed.length && /\s/.test(trimmed[nextIndex])) {
+          nextIndex++;
+        }
       }
 
       const current = trimmed.substring(0, i).trim();
       const rest = trimmed.substring(nextIndex).trim();
       if (current && rest) {
-        return { current, rest };
+        return { current, rest, combinator };
       }
     }
   }

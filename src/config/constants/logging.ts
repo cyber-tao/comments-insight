@@ -30,8 +30,10 @@ export const LOG_SANITIZE = {
     'auth',
   ] as const,
   API_KEY_PATTERNS: [
-    /sk-[A-Za-z0-9]{20,}/g,
-    /key-[A-Za-z0-9]{20,}/g,
+    /sk-[A-Za-z0-9_-]{20,}/g,
+    /key-[A-Za-z0-9_-]{20,}/g,
+    /AIza[0-9A-Za-z_-]{35}/g,
+    /x-api-key["']?\s*[:=]\s*["']?[A-Za-z0-9._-]{16,}["']?/gi,
     /Bearer\s+[A-Za-z0-9._-]{20,}/gi,
     /\b(?=[A-Za-z0-9]{32,}\b)(?=[A-Za-z0-9]*[A-Za-z])(?=[A-Za-z0-9]*\d)[A-Za-z0-9]{32,}\b/g,
   ] as const,
