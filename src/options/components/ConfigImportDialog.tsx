@@ -2,53 +2,10 @@ import React from 'react';
 import { useTranslation } from 'react-i18next';
 import { CrawlingConfig, FieldSelector, SelectorRule } from '../../types';
 import { ModalDialog } from '@/components/ModalDialog';
+import { ConflictItem, MERGE_FIELDS, MergeChoice, MergeField } from '../types/configImport';
 
-export type MergeChoice = 'current' | 'incoming';
-export type MergeField =
-  | 'siteName'
-  | 'container'
-  | 'item'
-  | 'loadMoreBtn'
-  | 'fieldUsername'
-  | 'fieldContent'
-  | 'fieldTimestamp'
-  | 'fieldLikes'
-  | 'repliesContainer'
-  | 'repliesItem'
-  | 'repliesFieldUsername'
-  | 'repliesFieldContent'
-  | 'repliesFieldTimestamp'
-  | 'repliesFieldLikes'
-  | 'repliesExpandBtn'
-  | 'videoTime'
-  | 'postContent';
-
-export interface ConflictItem {
-  existing: CrawlingConfig;
-  incoming: CrawlingConfig;
-  diffFields: MergeField[];
-  choices: Record<MergeField, MergeChoice>;
-}
-
-export const MERGE_FIELDS: MergeField[] = [
-  'siteName',
-  'container',
-  'item',
-  'loadMoreBtn',
-  'fieldUsername',
-  'fieldContent',
-  'fieldTimestamp',
-  'fieldLikes',
-  'repliesContainer',
-  'repliesItem',
-  'repliesFieldUsername',
-  'repliesFieldContent',
-  'repliesFieldTimestamp',
-  'repliesFieldLikes',
-  'repliesExpandBtn',
-  'videoTime',
-  'postContent',
-];
+export { MERGE_FIELDS };
+export type { ConflictItem, MergeChoice, MergeField };
 
 interface ConfigImportDialogProps {
   isOpen: boolean;

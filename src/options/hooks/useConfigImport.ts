@@ -2,12 +2,7 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { CrawlingConfig, SelectorRule, FieldSelector, ReplyConfig } from '../../types';
 import { generateUniqueId } from '@/utils/id-generator';
-import {
-  ConflictItem,
-  MERGE_FIELDS,
-  MergeChoice,
-  MergeField,
-} from '../components/ConfigImportDialog';
+import { ConflictItem, MERGE_FIELDS, MergeChoice, MergeField } from '../types/configImport';
 
 export const useConfigImport = (currentConfigs: CrawlingConfig[]) => {
   const { t } = useTranslation();

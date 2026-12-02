@@ -8,7 +8,6 @@ import { ActionButtons } from '../src/popup/components/ActionButtons';
 import { Header } from '../src/popup/components/Header';
 import { PageStatus } from '../src/popup/components/PageStatus';
 import { SelectorTester } from '../src/popup/components/SelectorTester';
-import { TaskProgress } from '../src/popup/components/TaskProgress';
 import { LIMITS, MESSAGES, PATHS, STORAGE } from '../src/config/constants';
 
 vi.mock('react-i18next', () => ({
@@ -16,15 +15,6 @@ vi.mock('react-i18next', () => ({
     t: (key: string, options?: Record<string, unknown> | string) => {
       if (typeof options === 'string') {
         return options;
-      }
-      if (key === 'popup.timeRemainingSeconds') {
-        return `${String(options?.seconds)}s`;
-      }
-      if (key === 'popup.timeRemainingMinutes') {
-        return `${String(options?.minutes)}m`;
-      }
-      if (key === 'popup.timeRemainingMinutesSeconds') {
-        return `${String(options?.minutes)}m ${String(options?.seconds)}s`;
       }
       if (key === 'popup.analysisProgressReceiving') {
         return `localized receiving ${String(options?.characters)} chars`;
@@ -300,61 +290,6 @@ describe('ActionButtons', () => {
       }),
     );
     expect(type === 'extract' ? onExtract : onGenerateConfig).toHaveBeenCalledOnce();
-  });
-});
-
-describe('TaskProgress', () => {
-  it('renders detailed progress, estimated time, and fallback parsing', () => {
-    const { rerender } = render(
-      <TaskProgress
-        task={{
-          id: 'task-1',
-          type: 'extract',
-          status: 'running',
-          progress: 45,
-          detailedProgress: {
-            stage: 'scrolling',
-            current: 4,
-            total: 10,
-            estimatedTimeRemaining: 75,
-            stageMessage: 'deep scan',
-            stageMessageKey: 'popup.analysisProgressReceiving',
-            stageMessageParams: { characters: 128 },
-          },
-        }}
-      />,
-    );
-
-    expect(screen.getByText('popup.extracting')).toBeTruthy();
-    expect(screen.getByText('popup.progressScrolling: localized receiving 128 chars')).toBeTruthy();
-    expect(screen.getByText('popup.estimatedTime: 1m 15s')).toBeTruthy();
-
-    rerender(
-      <TaskProgress
-        task={{
-          id: 'task-2',
-          type: 'config',
-          status: 'pending',
-          progress: 0,
-          message: 'analyzing:3:9',
-        }}
-      />,
-    );
-
-    expect(screen.getByText('popup.progressAnalyzing 3/9')).toBeTruthy();
-
-    rerender(
-      <TaskProgress
-        task={{
-          id: 'task-3',
-          type: 'analyze',
-          status: 'completed',
-          progress: 100,
-        }}
-      />,
-    );
-
-    expect(screen.queryByText('popup.analyzing')).toBeNull();
   });
 });
 

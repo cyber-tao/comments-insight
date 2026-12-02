@@ -1,6 +1,6 @@
 # Chrome Web Store Listing — Comments Insight
 
-> Last Updated: 2026-11-25
+> Last Updated: 2026-12-02
 
 ## Store Listing
 
@@ -36,7 +36,7 @@ Use Cases
 • Researchers summarizing discussion themes while keeping raw records for review.
 
 Quick Start
-Open a supported post and click "Extract Comments" from the extension popup. To use AI analysis, configure a Chat Completions-compatible API endpoint, model, and required credentials in Options, then click "Analyze Comments". The interface is available in Simplified Chinese, Traditional Chinese, English, Japanese, Korean, French, Portuguese (Portugal), and Spanish.
+Open a supported post and click "Extract Comments" from the extension popup. To use AI analysis, configure an OpenAI Chat Completions, OpenAI Responses, or Anthropic Messages API endpoint, model, and required credentials in Options, then click "Analyze Comments". The interface is available in Simplified Chinese, Traditional Chinese, English, Japanese, Korean, French, Portuguese (Portugal), and Spanish.
 
 Data Handling
 Settings, collected records, and reports are stored in your browser. When you run an AI feature, the extension sends the required webpage or comment data and your configured API credentials directly to the service you selected, which processes the request under its own privacy policy.
@@ -73,7 +73,7 @@ https://github.com/cyber-tao/comments-insight
 • 研究人员归纳讨论主题，保留原始记录供复查。
 
 快速开始
-打开受支持的帖子，从扩展弹窗点击「提取评论」。要使用 AI 分析，请在选项中设置兼容 Chat Completions 的 API 端点、模型和所需凭证，再点击「分析评论」。界面提供简体中文、繁体中文、英语、日语、韩语、法语、葡萄牙语（葡萄牙）和西班牙语。
+打开受支持的帖子，从扩展弹窗点击「提取评论」。要使用 AI 分析，请在选项中设置 OpenAI Chat Completions、OpenAI Responses 或 Anthropic Messages API 端点、模型和所需凭证，再点击「分析评论」。界面提供简体中文、繁体中文、英语、日语、韩语、法语、葡萄牙语（葡萄牙）和西班牙语。
 
 数据处理
 设置、采集记录和报告保存在浏览器中。运行 AI 功能时，扩展会将所需的网页或评论数据和已配置的 API 凭证直接发送给你选择的服务，该服务按自己的隐私政策处理请求。
@@ -108,7 +108,7 @@ https://github.com/cyber-tao/comments-insight
 • 研究人員歸納討論主題，保留原始記錄供複查。
 
 快速開始
-開啟支援的貼文，從擴充功能彈出視窗點擊「擷取留言」。若要使用 AI 分析，請在選項中設定相容於 Chat Completions 的 API 端點、模型與所需憑證，再點擊「分析留言」。介面提供簡體中文、繁體中文、英語、日語、韓語、法語、葡萄牙語（葡萄牙）和西班牙語。
+開啟支援的貼文，從擴充功能彈出視窗點擊「擷取留言」。若要使用 AI 分析，請在選項中設定 OpenAI Chat Completions、OpenAI Responses 或 Anthropic Messages API 端點、模型與所需憑證，再點擊「分析留言」。介面提供簡體中文、繁體中文、英語、日語、韓語、法語、葡萄牙語（葡萄牙）和西班牙語。
 
 資料處理
 設定、擷取記錄與報告皆儲存在瀏覽器中。執行 AI 功能時，擴充功能會將所需的網頁或留言資料及已設定的 API 憑證直接傳送給你選擇的服務，並由該服務依其自身的隱私權政策處理請求。
@@ -143,7 +143,7 @@ https://github.com/cyber-tao/comments-insight
 • 研究者が議論のテーマを要約しつつ、再確認用に元の記録を保持する。
 
 クイックスタート
-対応している投稿を開き、拡張機能のポップアップから「コメント抽出」をクリックします。AI 分析を使用するには、オプションで Chat Completions 互換の API エンドポイント、モデル、必要な認証情報を設定してから「コメント分析」をクリックしてください。インターフェースは簡体字中国語、繁体字中国語、英語、日本語、韓国語、フランス語、ポルトガル語（ポルトガル）、スペイン語に対応しています。
+対応している投稿を開き、拡張機能のポップアップから「コメント抽出」をクリックします。AI 分析を使用するには、オプションで OpenAI Chat Completions、OpenAI Responses、または Anthropic Messages の API エンドポイント、モデル、必要な認証情報を設定してから「コメント分析」をクリックしてください。インターフェースは簡体字中国語、繁体字中国語、英語、日本語、韓国語、フランス語、ポルトガル語（ポルトガル）、スペイン語に対応しています。
 
 データの取り扱い
 設定、収集した記録、レポートはブラウザ内に保存されます。AI 機能を実行すると、必要な Web ページまたはコメントのデータと設定済みの API 認証情報が選択したサービスへ直接送信され、そのサービスのプライバシーポリシーに従って処理されます。
@@ -178,7 +178,7 @@ https://github.com/cyber-tao/comments-insight
 • 연구자가 토론 주제를 요약하면서 재검토를 위해 원본 기록을 보관합니다.
 
 빠른 시작
-지원되는 게시물을 열고 확장 프로그램 팝업에서 「댓글 추출」을 클릭하세요. AI 분석을 사용하려면 옵션에서 Chat Completions 호환 API 엔드포인트, 모델 및 필요한 자격 증명을 설정한 후 「댓글 분석」을 클릭하세요. 인터페이스는 중국어 간체, 중국어 번체, 영어, 일본어, 한국어, 프랑스어, 포르투갈어(포르투갈) 및 스페인어를 지원합니다.
+지원되는 게시물을 열고 확장 프로그램 팝업에서 「댓글 추출」을 클릭하세요. AI 분석을 사용하려면 옵션에서 OpenAI Chat Completions, OpenAI Responses 또는 Anthropic Messages API 엔드포인트, 모델 및 필요한 자격 증명을 설정한 후 「댓글 분석」을 클릭하세요. 인터페이스는 중국어 간체, 중국어 번체, 영어, 일본어, 한국어, 프랑스어, 포르투갈어(포르투갈) 및 스페인어를 지원합니다.
 
 데이터 처리
 설정, 수집된 기록 및 보고서는 브라우저에 저장됩니다. AI 기능을 실행하면 필요한 웹페이지 또는 댓글 데이터와 설정된 API 자격 증명이 선택한 서비스로 직접 전송되며, 해당 서비스는 자체 개인정보 처리방침에 따라 요청을 처리합니다.
@@ -213,7 +213,7 @@ Cas d’utilisation
 • Les chercheurs résument les thèmes de discussion tout en conservant les enregistrements bruts pour vérification.
 
 Démarrage rapide
-Ouvrez une publication prise en charge et cliquez sur « Extraire les commentaires » depuis la fenêtre de l’extension. Pour utiliser l’analyse par IA, configurez un point de terminaison d’API compatible Chat Completions, un modèle et les identifiants requis dans les options, puis cliquez sur « Analyser les commentaires ». L’interface est disponible en chinois simplifié, chinois traditionnel, anglais, japonais, coréen, français, portugais (Portugal) et espagnol.
+Ouvrez une publication prise en charge et cliquez sur « Extraire les commentaires » depuis la fenêtre de l’extension. Pour utiliser l’analyse par IA, configurez un point de terminaison d’API OpenAI Chat Completions, OpenAI Responses ou Anthropic Messages, un modèle et les identifiants requis dans les options, puis cliquez sur « Analyser les commentaires ». L’interface est disponible en chinois simplifié, chinois traditionnel, anglais, japonais, coréen, français, portugais (Portugal) et espagnol.
 
 Traitement des données
 Les paramètres, les enregistrements collectés et les rapports sont conservés dans votre navigateur. Lorsque vous exécutez une fonctionnalité d’IA, l’extension envoie directement les données de page web ou de commentaires nécessaires ainsi que vos identifiants d’API configurés au service que vous avez choisi, qui traite la requête selon sa propre politique de confidentialité.
@@ -248,7 +248,7 @@ Casos de utilização
 • Investigadores que resumem temas de discussão, mantendo os registos originais para revisão.
 
 Início rápido
-Abra uma publicação suportada e clique em «Extrair Comentários» na janela da extensão. Para utilizar a análise por IA, configure nas opções um endpoint de API compatível com Chat Completions, o modelo e as credenciais necessárias e, em seguida, clique em «Analisar Comentários». A interface está disponível em chinês simplificado, chinês tradicional, inglês, japonês, coreano, francês, português (Portugal) e espanhol.
+Abra uma publicação suportada e clique em «Extrair Comentários» na janela da extensão. Para utilizar a análise por IA, configure nas opções um endpoint de API OpenAI Chat Completions, OpenAI Responses ou Anthropic Messages, o modelo e as credenciais necessárias e, em seguida, clique em «Analisar Comentários». A interface está disponível em chinês simplificado, chinês tradicional, inglês, japonês, coreano, francês, português (Portugal) e espanhol.
 
 Tratamento de dados
 As definições, os registos recolhidos e os relatórios são guardados no navegador. Ao executar uma funcionalidade de IA, a extensão envia os dados necessários da página Web ou dos comentários e as credenciais de API configuradas diretamente para o serviço que escolheu, que processa o pedido de acordo com a respetiva política de privacidade.
@@ -283,7 +283,7 @@ Casos de uso
 • Investigadores que resumen temas de debate conservando los registros originales para su revisión.
 
 Inicio rápido
-Abre una publicación compatible y haz clic en «Extraer comentarios» en la ventana emergente de la extensión. Para usar el análisis con IA, configura en las opciones un endpoint de API compatible con Chat Completions, el modelo y las credenciales necesarias, y luego haz clic en «Analizar comentarios». La interfaz está disponible en chino simplificado, chino tradicional, inglés, japonés, coreano, francés, portugués (Portugal) y español.
+Abre una publicación compatible y haz clic en «Extraer comentarios» en la ventana emergente de la extensión. Para usar el análisis con IA, configura en las opciones un endpoint de API de OpenAI Chat Completions, OpenAI Responses o Anthropic Messages, el modelo y las credenciales necesarias, y luego haz clic en «Analizar comentarios». La interfaz está disponible en chino simplificado, chino tradicional, inglés, japonés, coreano, francés, portugués (Portugal) y español.
 
 Tratamiento de datos
 La configuración, los registros recopilados y los informes se guardan en tu navegador. Al ejecutar una función de IA, la extensión envía los datos necesarios de la página web o de los comentarios y las credenciales de API configuradas directamente al servicio que hayas elegido, el cual procesa la solicitud conforme a su propia política de privacidad.

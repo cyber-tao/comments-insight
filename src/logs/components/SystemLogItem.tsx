@@ -100,7 +100,8 @@ export const SystemLogItem: React.FC<SystemLogItemProps> = ({ log, onDelete }) =
 
             <div className="log-actions">
               <button
-                className="btn-secondary"
+                type="button"
+                className="theme-button-secondary log-btn"
                 onClick={(e) =>
                   copyToClipboard(
                     JSON.stringify(
@@ -121,7 +122,11 @@ export const SystemLogItem: React.FC<SystemLogItemProps> = ({ log, onDelete }) =
                 <CopyIcon size={14} />
                 <span>{t('logs.copyLog')}</span>
               </button>
-              <button className="btn-danger" onClick={(e) => onDelete(log.key, e)}>
+              <button
+                type="button"
+                className="theme-button-danger log-btn"
+                onClick={(e) => onDelete(log.key, e)}
+              >
                 <TrashIcon size={14} />
                 <span>{t('common.delete')}</span>
               </button>

@@ -72,15 +72,27 @@ export const AiLogItem: React.FC<AiLogItemProps> = ({ log, onDelete }) => {
             </div>
 
             <div className="log-actions">
-              <button className="btn-secondary" onClick={(e) => copyToClipboard(log.prompt, e)}>
+              <button
+                type="button"
+                className="theme-button-secondary log-btn"
+                onClick={(e) => copyToClipboard(log.prompt, e)}
+              >
                 <CopyIcon size={14} />
                 <span>{t('logs.copyPrompt')}</span>
               </button>
-              <button className="btn-secondary" onClick={(e) => copyToClipboard(log.response, e)}>
+              <button
+                type="button"
+                className="theme-button-secondary log-btn"
+                onClick={(e) => copyToClipboard(log.response, e)}
+              >
                 <CopyIcon size={14} />
                 <span>{t('logs.copyResponse')}</span>
               </button>
-              <button className="btn-danger" onClick={(e) => onDelete(log.key, e)}>
+              <button
+                type="button"
+                className="theme-button-danger log-btn"
+                onClick={(e) => onDelete(log.key, e)}
+              >
                 <TrashIcon size={14} />
                 <span>{t('common.delete')}</span>
               </button>

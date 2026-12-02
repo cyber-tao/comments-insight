@@ -282,48 +282,12 @@
   margin-top: 18px;
 }
 
-.btn-primary,
-.btn-secondary,
-.btn-danger {
+.log-btn {
   padding: 7px 14px;
-  border-radius: 8px;
   font-size: 13px;
-  font-weight: 500;
-  cursor: pointer;
-  border: none;
-  transition: all 0.15s ease;
   display: inline-flex;
   align-items: center;
   gap: 6px;
-}
-
-.btn-primary {
-  background: var(--accent-ink);
-  color: #ffffff;
-  box-shadow: var(--shadow-sm);
-}
-.btn-primary:hover {
-  background: var(--accent-ink-hover);
-}
-
-.btn-secondary {
-  background: var(--bg-card);
-  color: var(--text-primary);
-  border: 1px solid var(--border-primary);
-}
-.btn-secondary:hover {
-  background: var(--bg-hover);
-  border-color: var(--border-secondary);
-}
-
-.btn-danger {
-  background: var(--accent-danger-soft);
-  color: var(--accent-danger);
-  border: 1px solid rgba(220, 38, 38, 0.25);
-}
-.btn-danger:hover {
-  background: var(--accent-danger);
-  color: #ffffff;
 }
 
 .empty-state {

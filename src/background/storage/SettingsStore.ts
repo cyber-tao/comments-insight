@@ -152,11 +152,6 @@ export class SettingsStore {
         });
       }
       merged.aiModel = { ...normalizedModel, apiKey };
-
-      delete (merged as Settings & { extractorModel?: AIConfig; analyzerModel?: AIConfig })
-        .extractorModel;
-      delete (merged as Settings & { extractorModel?: AIConfig; analyzerModel?: AIConfig })
-        .analyzerModel;
       Logger.debug('[SettingsStore] Settings retrieved successfully');
       if (this.settingsRevision === readRevision) {
         this.settingsCache = structuredClone(merged);
@@ -176,13 +171,11 @@ export class SettingsStore {
     }
   }
 
-  private mergeSettingsWithDefaults(
-    stored: Partial<Settings>,
-  ): Settings & { extractorModel?: AIConfig; analyzerModel?: AIConfig } {
-    const merged = {
+  private mergeSettingsWithDefaults(stored: Partial<Settings>): Settings {
+    const merged: Settings = {
       ...DEFAULT_SETTINGS,
       ...stored,
-    } as Settings & { extractorModel?: AIConfig; analyzerModel?: AIConfig };
+    };
 
     const defaultConfigs = DEFAULT_SETTINGS.crawlingConfigs || [];
     const storedConfigs = Array.isArray(stored.crawlingConfigs) ? stored.crawlingConfigs : [];
@@ -403,10 +396,7 @@ export class SettingsStore {
           },
         );
       }
-      const updatedSettings = { ...currentSettings, ...sanitizedSettings } as Settings & {
-        extractorModel?: AIConfig;
-        analyzerModel?: AIConfig;
-      };
+      const updatedSettings: Settings = { ...currentSettings, ...sanitizedSettings };
       updatedSettings.language = normalizeLanguageSetting(updatedSettings.language);
       updatedSettings.aiModel = {
         ...currentModel,
@@ -480,11 +470,6 @@ export class SettingsStore {
           apiKey: await this.encryptionService.encrypt(updatedSettings.aiModel.apiKey),
         } as AIConfig;
       }
-
-      delete (updatedSettings as Settings & { extractorModel?: AIConfig; analyzerModel?: AIConfig })
-        .extractorModel;
-      delete (updatedSettings as Settings & { extractorModel?: AIConfig; analyzerModel?: AIConfig })
-        .analyzerModel;
 
       const validation = { ...updatedSettings.crawlingConfigValidationByDomain };
       for (const config of updatedSettings.crawlingConfigs) {
@@ -650,16 +635,10 @@ export class SettingsStore {
     });
   }
 
-  private normalizeAIModel(
-    settings: Partial<Settings> & {
-      extractorModel?: AIConfig;
-      analyzerModel?: AIConfig;
-    },
-  ): AIConfig {
-    const baseModel = settings.aiModel || settings.analyzerModel || settings.extractorModel;
+  private normalizeAIModel(settings: Partial<Settings>): AIConfig {
     return {
       ...DEFAULT_SETTINGS.aiModel,
-      ...(baseModel || {}),
+      ...(settings.aiModel || {}),
     };
   }
 }

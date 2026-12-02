@@ -134,29 +134,8 @@ export const NOTIFICATION_KEYS = {
 } as const;
 
 export const ERROR_KEYS = {
-  FAILED_TO_SAVE_SETTINGS: 'errors.failedToSaveSettings',
-  FAILED_TO_EXPORT_SETTINGS: 'errors.failedToExportSettings',
-  INVALID_SETTINGS_FORMAT: 'errors.invalidSettingsFormat',
-  FAILED_TO_IMPORT_SETTINGS: 'errors.failedToImportSettings',
-  FAILED_TO_SAVE_HISTORY: 'errors.failedToSaveHistory',
-  FAILED_TO_DELETE_HISTORY: 'errors.failedToDeleteHistory',
   TASK_CANCELLED_BY_USER: 'errors.taskCancelledByUser',
   TASK_INTERRUPTED_BY_RESTART: 'errors.taskInterruptedByRestart',
-  URL_REQUIRED: 'errors.urlRequired',
-  NO_TAB_ID_AVAILABLE: 'errors.noTabIdAvailable',
-  PROMPT_REQUIRED: 'errors.promptRequired',
-  COMMENTS_ARRAY_REQUIRED: 'errors.commentsArrayRequired',
-  HISTORY_ITEM_ID_REQUIRED: 'errors.historyItemIdRequired',
-  INVALID_EXPORT_TYPE: 'errors.invalidExportType',
-  API_CONFIG_REQUIRED: 'errors.apiConfigRequired',
-  COMPLETE_MODEL_CONFIG_REQUIRED: 'errors.completeModelConfigRequired',
-  NO_RESPONSE_FROM_MODEL: 'errors.noResponseFromModel',
-  FAILED_TO_GET_DOM_STRUCTURE: 'errors.failedToGetDomStructure',
-  CONFIG_DATA_REQUIRED: 'errors.configDataRequired',
-  CONFIG_ID_REQUIRED: 'errors.configIdRequired',
-  SELECTOR_VALIDATION_PARAMS_REQUIRED: 'errors.selectorValidationParamsRequired',
-  SETTINGS_DATA_REQUIRED: 'errors.settingsDataRequired',
-  TASK_ID_REQUIRED: 'errors.taskIdRequired',
 } as const;
 
 export const TEXT = {
