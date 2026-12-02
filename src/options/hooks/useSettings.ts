@@ -8,6 +8,7 @@ import { changeLanguage } from '@/utils/i18n';
 import { useToast } from '@/hooks/useToast';
 import { Logger } from '@/utils/logger';
 import { ExtensionAPI } from '@/utils/extension-api';
+import { downloadTextFile } from '@/utils/download';
 
 function mergePatch(previous: SettingsPatch, next: SettingsPatch): SettingsPatch {
   return {
@@ -240,19 +241,22 @@ export function useSettings() {
     try {
       const data = await ExtensionAPI.exportSettings();
       if (data) {
-        const blob = new Blob([data], { type: 'application/json' });
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = `comments-insight-settings-${Date.now()}.json`;
-        a.click();
-        URL.revokeObjectURL(url);
+        downloadTextFile(data, `comments-insight-settings-${Date.now()}.json`, 'application/json');
         toast.success(t('options.exportSettings') + ' ' + t('common.save'));
       }
     } catch (_error) {
       toast.error(t('options.exportError'));
     }
   }, [t, toast]);
+
+  const reloadLatestSettings = useCallback(async (): Promise<boolean> => {
+    pendingPatchRef.current = {};
+    pendingSaveRef.current = false;
+    refreshAfterSaveRef.current = false;
+    isUserChangeRef.current = false;
+    savedRevisionRef.current = changeRevisionRef.current;
+    return loadSettings({ force: true });
+  }, [loadSettings]);
 
   const handleImport = useCallback(
     (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -316,6 +320,7 @@ export function useSettings() {
     loadError,
     hasExternalConflict,
     retryLoad: loadSettings,
+    reloadLatestSettings,
     handleSettingsChange,
     handleExport,
     handleImport,

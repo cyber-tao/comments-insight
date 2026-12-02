@@ -64,12 +64,14 @@ const Popup: React.FC = () => {
 
   useEffect(() => {
     const init = async () => {
-      const info = await loadPageInfo();
-      await loadVersion();
-      await loadBootstrapSettings();
+      const [info] = await Promise.all([loadPageInfo(), loadVersion(), loadBootstrapSettings()]);
       if (info?.url) {
-        const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-        await loadCurrentTask(info.url, tab?.id);
+        let tabId = info.tabId;
+        if (tabId === undefined) {
+          const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+          tabId = tab?.id;
+        }
+        await loadCurrentTask(info.url, tabId);
       }
     };
     void init();
@@ -78,7 +80,9 @@ const Popup: React.FC = () => {
   const handleExtractComments = async () => {
     if (!pageInfo) return;
     try {
-      await startExtraction(pageInfo.url);
+      await (pageInfo.tabId !== undefined
+        ? startExtraction(pageInfo.url, pageInfo.tabId)
+        : startExtraction(pageInfo.url));
     } catch (error) {
       toast.error(
         t('popup.extractionStartFailed', {
@@ -114,7 +118,9 @@ const Popup: React.FC = () => {
   const handleGenerateConfig = async () => {
     if (!pageInfo) return;
     try {
-      await startConfigGeneration(pageInfo.url);
+      await (pageInfo.tabId !== undefined
+        ? startConfigGeneration(pageInfo.url, pageInfo.tabId)
+        : startConfigGeneration(pageInfo.url));
     } catch (error) {
       toast.error(
         t('popup.configStartFailed', {

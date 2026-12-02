@@ -1,5 +1,5 @@
 import * as React from 'react';
-import { useCallback } from 'react';
+import { useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { LANGUAGES, UI_LIMITS, THEME } from '@/config/constants';
 import { Settings, SettingsPatch } from '@/types';
@@ -19,6 +19,8 @@ export const BasicSettings: React.FC<BasicSettingsProps> = ({
   onThemeChange,
 }) => {
   const { t } = useTranslation();
+  const [maxCommentsDraft, setMaxCommentsDraft] = useState<string | null>(null);
+  const [maxReplyDepthDraft, setMaxReplyDepthDraft] = useState<string | null>(null);
 
   const handleThemeChange = (newTheme: 'light' | 'dark' | 'system') => {
     onSettingsChange({ theme: newTheme });
@@ -27,10 +29,13 @@ export const BasicSettings: React.FC<BasicSettingsProps> = ({
 
   const handleMaxCommentsChange = useCallback(
     (e: React.ChangeEvent<HTMLInputElement>) => {
-      const maxComments = parseFiniteIntegerInput(e.target.value);
+      const raw = e.target.value;
+      const maxComments = parseFiniteIntegerInput(raw);
       if (maxComments === null) {
+        setMaxCommentsDraft(raw);
         return;
       }
+      setMaxCommentsDraft(null);
       onSettingsChange({ maxComments });
     },
     [onSettingsChange],
@@ -38,10 +43,13 @@ export const BasicSettings: React.FC<BasicSettingsProps> = ({
 
   const handleMaxReplyDepthChange = useCallback(
     (e: React.ChangeEvent<HTMLInputElement>) => {
-      const maxReplyDepth = parseFiniteIntegerInput(e.target.value);
+      const raw = e.target.value;
+      const maxReplyDepth = parseFiniteIntegerInput(raw);
       if (maxReplyDepth === null) {
+        setMaxReplyDepthDraft(raw);
         return;
       }
+      setMaxReplyDepthDraft(null);
       onSettingsChange({ maxReplyDepth });
     },
     [onSettingsChange],
@@ -67,8 +75,9 @@ export const BasicSettings: React.FC<BasicSettingsProps> = ({
         <input
           id="maxComments"
           type="number"
-          value={settings.maxComments}
+          value={maxCommentsDraft ?? String(settings.maxComments)}
           onChange={handleMaxCommentsChange}
+          onBlur={() => setMaxCommentsDraft(null)}
           className="w-full theme-input tabular-nums"
           min={UI_LIMITS.MAX_COMMENTS_MIN}
           max={UI_LIMITS.MAX_COMMENTS_MAX}
@@ -89,8 +98,9 @@ export const BasicSettings: React.FC<BasicSettingsProps> = ({
         <input
           id="maxReplyDepth"
           type="number"
-          value={settings.maxReplyDepth}
+          value={maxReplyDepthDraft ?? String(settings.maxReplyDepth)}
           onChange={handleMaxReplyDepthChange}
+          onBlur={() => setMaxReplyDepthDraft(null)}
           className="w-full theme-input tabular-nums"
           min={UI_LIMITS.MAX_REPLY_DEPTH_MIN}
           max={UI_LIMITS.MAX_REPLY_DEPTH_MAX}
@@ -105,12 +115,14 @@ export const BasicSettings: React.FC<BasicSettingsProps> = ({
 
       <div className="mb-4">
         <label
+          htmlFor="language"
           className="block text-sm font-medium mb-2"
           style={{ color: 'var(--text-secondary)' }}
         >
           {t('options.language')}
         </label>
         <select
+          id="language"
           value={settings.language || LANGUAGES.DEFAULT}
           onChange={(e) => {
             const newLang = e.target.value;
@@ -147,6 +159,8 @@ export const BasicSettings: React.FC<BasicSettingsProps> = ({
             return (
               <button
                 key={option.value}
+                type="button"
+                aria-pressed={isActive}
                 onClick={() => handleThemeChange(option.value as 'light' | 'dark' | 'system')}
                 className="px-4 py-2 rounded-lg text-sm font-medium transition-all flex items-center justify-center gap-2"
                 style={{

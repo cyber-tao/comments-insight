@@ -25,6 +25,10 @@ export const AdvancedSettings: React.FC<AdvancedSettingsProps> = ({
 }) => {
   const { t } = useTranslation();
   const [logLevel, setLogLevel] = useState<LogLevel>(LogLevel.INFO);
+  const [aiTimeoutDraft, setAiTimeoutDraft] = useState<string | null>(null);
+  const [initialDepthDraft, setInitialDepthDraft] = useState<string | null>(null);
+  const [expandDepthDraft, setExpandDepthDraft] = useState<string | null>(null);
+  const [maxDepthDraft, setMaxDepthDraft] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -77,16 +81,23 @@ export const AdvancedSettings: React.FC<AdvancedSettingsProps> = ({
           <input
             id="ai-timeout"
             type="number"
-            value={(settings.aiTimeout || AI.DEFAULT_TIMEOUT) / TIMEOUT.MS_PER_SEC}
+            value={
+              aiTimeoutDraft ??
+              String((settings.aiTimeout || AI.DEFAULT_TIMEOUT) / TIMEOUT.MS_PER_SEC)
+            }
             onChange={(e) => {
-              const aiTimeoutSeconds = parseFiniteIntegerInput(e.target.value);
+              const raw = e.target.value;
+              const aiTimeoutSeconds = parseFiniteIntegerInput(raw);
               if (aiTimeoutSeconds === null) {
+                setAiTimeoutDraft(raw);
                 return;
               }
+              setAiTimeoutDraft(null);
               onSettingsChange({
                 aiTimeout: aiTimeoutSeconds * TIMEOUT.MS_PER_SEC,
               });
             }}
+            onBlur={() => setAiTimeoutDraft(null)}
             className="w-full theme-input tabular-nums"
             min={TIMEOUT.MIN_AI_SECONDS}
             max={TIMEOUT.MAX_AI_SECONDS}
@@ -117,19 +128,26 @@ export const AdvancedSettings: React.FC<AdvancedSettingsProps> = ({
                 id="dom-initial-depth"
                 type="number"
                 value={
-                  settings.domAnalysisConfig?.initialDepth || DOM_ANALYSIS_DEFAULTS.initialDepth
+                  initialDepthDraft ??
+                  String(
+                    settings.domAnalysisConfig?.initialDepth || DOM_ANALYSIS_DEFAULTS.initialDepth,
+                  )
                 }
                 onChange={(e) => {
-                  const initialDepth = parseFiniteIntegerInput(e.target.value);
+                  const raw = e.target.value;
+                  const initialDepth = parseFiniteIntegerInput(raw);
                   if (initialDepth === null) {
+                    setInitialDepthDraft(raw);
                     return;
                   }
+                  setInitialDepthDraft(null);
                   onSettingsChange({
                     domAnalysisConfig: {
                       initialDepth,
                     },
                   });
                 }}
+                onBlur={() => setInitialDepthDraft(null)}
                 className="w-full theme-input tabular-nums"
                 min={UI_LIMITS.INITIAL_DEPTH_MIN}
                 max={UI_LIMITS.INITIAL_DEPTH_MAX}
@@ -153,18 +171,27 @@ export const AdvancedSettings: React.FC<AdvancedSettingsProps> = ({
               <input
                 id="dom-expand-depth"
                 type="number"
-                value={settings.domAnalysisConfig?.expandDepth || DOM_ANALYSIS_DEFAULTS.expandDepth}
+                value={
+                  expandDepthDraft ??
+                  String(
+                    settings.domAnalysisConfig?.expandDepth || DOM_ANALYSIS_DEFAULTS.expandDepth,
+                  )
+                }
                 onChange={(e) => {
-                  const expandDepth = parseFiniteIntegerInput(e.target.value);
+                  const raw = e.target.value;
+                  const expandDepth = parseFiniteIntegerInput(raw);
                   if (expandDepth === null) {
+                    setExpandDepthDraft(raw);
                     return;
                   }
+                  setExpandDepthDraft(null);
                   onSettingsChange({
                     domAnalysisConfig: {
                       expandDepth,
                     },
                   });
                 }}
+                onBlur={() => setExpandDepthDraft(null)}
                 className="w-full theme-input tabular-nums"
                 min={UI_LIMITS.EXPAND_DEPTH_MIN}
                 max={UI_LIMITS.EXPAND_DEPTH_MAX}
@@ -188,18 +215,25 @@ export const AdvancedSettings: React.FC<AdvancedSettingsProps> = ({
               <input
                 id="dom-max-depth"
                 type="number"
-                value={settings.domAnalysisConfig?.maxDepth || DOM_ANALYSIS_DEFAULTS.maxDepth}
+                value={
+                  maxDepthDraft ??
+                  String(settings.domAnalysisConfig?.maxDepth || DOM_ANALYSIS_DEFAULTS.maxDepth)
+                }
                 onChange={(e) => {
-                  const maxDepth = parseFiniteIntegerInput(e.target.value);
+                  const raw = e.target.value;
+                  const maxDepth = parseFiniteIntegerInput(raw);
                   if (maxDepth === null) {
+                    setMaxDepthDraft(raw);
                     return;
                   }
+                  setMaxDepthDraft(null);
                   onSettingsChange({
                     domAnalysisConfig: {
                       maxDepth,
                     },
                   });
                 }}
+                onBlur={() => setMaxDepthDraft(null)}
                 className="w-full theme-input tabular-nums"
                 min={UI_LIMITS.MAX_DEPTH_MIN}
                 max={UI_LIMITS.MAX_DEPTH_MAX}

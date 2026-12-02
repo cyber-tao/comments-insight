@@ -1,10 +1,12 @@
 import * as React from 'react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { LIMITS, MESSAGES, STORAGE } from '@/config/constants';
 import { SearchIcon } from '@/components/Icons';
 import { Logger } from '@/utils/logger';
 import type { SelectorRule } from '@/types';
+
+const SELECTOR_STATE_PERSIST_DEBOUNCE_MS = 300;
 
 interface SelectorTestResult {
   success: boolean;
@@ -22,11 +24,15 @@ export const SelectorTester: React.FC = () => {
   const [total, setTotal] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [hydrated, setHydrated] = useState(false);
+  const mountedRef = useRef(true);
+  const skipNextPersistRef = useRef(false);
 
   useEffect(() => {
+    mountedRef.current = true;
     const loadState = async () => {
       try {
         const stored = await chrome.storage.local.get(STORAGE.SELECTOR_TESTER_STATE_KEY);
+        if (!mountedRef.current) return;
         const state = stored?.[STORAGE.SELECTOR_TESTER_STATE_KEY] as
           | {
               selector?: string;
@@ -50,36 +56,50 @@ export const SelectorTester: React.FC = () => {
           }
         }
       } finally {
-        setHydrated(true);
+        if (mountedRef.current) {
+          setHydrated(true);
+        }
       }
     };
 
     void loadState();
+
+    return () => {
+      mountedRef.current = false;
+    };
   }, []);
 
   useEffect(() => {
     if (!hydrated) return;
+    if (skipNextPersistRef.current) {
+      skipNextPersistRef.current = false;
+      return;
+    }
     const payload = {
       selector,
       selectorType,
       results,
       total,
     };
-    void (async () => {
-      try {
-        await chrome.storage.local.set({ [STORAGE.SELECTOR_TESTER_STATE_KEY]: payload });
-      } catch (storageError) {
-        Logger.debug('[SelectorTester] Failed to persist selector tester state', {
-          error: storageError,
-        });
-      }
-    })();
+    const timerId = setTimeout(() => {
+      void (async () => {
+        try {
+          await chrome.storage.local.set({ [STORAGE.SELECTOR_TESTER_STATE_KEY]: payload });
+        } catch (storageError) {
+          Logger.debug('[SelectorTester] Failed to persist selector tester state', {
+            error: storageError,
+          });
+        }
+      })();
+    }, SELECTOR_STATE_PERSIST_DEBOUNCE_MS);
+    return () => clearTimeout(timerId);
   }, [hydrated, selector, selectorType, results, total]);
 
   const handleTest = async () => {
     if (loading) return;
     const trimmed = selector.trim();
     if (!trimmed) {
+      skipNextPersistRef.current = true;
       setSelector('');
       setSelectorType('css');
       setResults([]);
@@ -97,6 +117,8 @@ export const SelectorTester: React.FC = () => {
         payload: { selector: trimmed, selectorType },
       })) as SelectorTestResult | undefined;
 
+      if (!mountedRef.current) return;
+
       if (response?.success) {
         setResults(response.items || []);
         setTotal(typeof response.total === 'number' ? response.total : response.items?.length || 0);
@@ -107,11 +129,21 @@ export const SelectorTester: React.FC = () => {
       setTotal(null);
       setError(response?.error || t('popup.selectorTesterFailed'));
     } catch (err) {
+      if (!mountedRef.current) return;
       setResults([]);
       setTotal(null);
       setError(err instanceof Error ? err.message : t('popup.selectorTesterFailed'));
     } finally {
-      setLoading(false);
+      if (mountedRef.current) {
+        setLoading(false);
+      }
+    }
+  };
+
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'Enter' && !e.nativeEvent.isComposing && e.keyCode !== 229) {
+      e.preventDefault();
+      void handleTest();
     }
   };
 
@@ -140,13 +172,16 @@ export const SelectorTester: React.FC = () => {
         <div className="flex gap-1.5">
           <input
             type="text"
+            aria-label={t('popup.selectorTesterTitle')}
             className="flex-1 px-2.5 py-1.5 rounded-lg text-xs font-mono-code theme-input"
             placeholder={t('popup.selectorTesterPlaceholder')}
             value={selector}
             onChange={(e) => setSelector(e.target.value)}
+            onKeyDown={handleKeyDown}
             maxLength={LIMITS.SELECTOR_TEST_MAX_QUERY_LENGTH}
           />
           <select
+            aria-label={t('options.crawlingConfigs.selectorType')}
             className="px-2 py-1.5 rounded-lg text-xs font-mono-code theme-input"
             value={selectorType}
             onChange={(e) => setSelectorType(e.target.value as SelectorRule['type'])}
@@ -155,6 +190,7 @@ export const SelectorTester: React.FC = () => {
             <option value="xpath">{t('popup.selectorTypeXpath')}</option>
           </select>
           <button
+            type="button"
             className="px-3 py-1.5 text-xs rounded-lg font-medium text-white disabled:opacity-50 transition-colors"
             style={{ backgroundColor: 'var(--accent-primary)' }}
             onClick={handleTest}

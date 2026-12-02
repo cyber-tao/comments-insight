@@ -29,6 +29,8 @@ interface HistoryDetailPanelProps {
   selectedItemError: string | null;
   selectedItemLoading: boolean;
   viewMode: 'analysis' | 'dynamic' | 'comments';
+  isFullscreen?: boolean;
+  onExitFullscreen?: () => void;
   resolvedTheme?: 'light' | 'dark';
   exportPostContentInMarkdown: boolean;
   commentSearchTerm: string;
@@ -62,6 +64,8 @@ export const HistoryDetailPanel: React.FC<HistoryDetailPanelProps> = ({
   selectedItemError,
   selectedItemLoading,
   viewMode,
+  isFullscreen: isFullscreenProp,
+  onExitFullscreen,
   resolvedTheme,
   exportPostContentInMarkdown,
   commentSearchTerm,
@@ -167,8 +171,9 @@ export const HistoryDetailPanel: React.FC<HistoryDetailPanelProps> = ({
   const hasDynamicHtml = Boolean(selectedItem.analysis?.dynamicHtml?.trim());
 
   const isFullscreen =
-    typeof window !== 'undefined' &&
-    new URLSearchParams(window.location.search).get('fullscreen') === 'true';
+    isFullscreenProp ??
+    (typeof window !== 'undefined' &&
+      new URLSearchParams(window.location.search).get('fullscreen') === 'true');
 
   const handleOpenInNewTab = () => {
     if (!selectedItem?.id) return;
@@ -179,6 +184,10 @@ export const HistoryDetailPanel: React.FC<HistoryDetailPanelProps> = ({
   };
 
   const handleExitFullscreen = () => {
+    if (onExitFullscreen) {
+      onExitFullscreen();
+      return;
+    }
     if (!selectedItem?.id) return;
     window.location.href = chrome.runtime.getURL(
       `src/history/index.html?id=${selectedItem.id}&tab=dynamic`,
@@ -371,6 +380,7 @@ export const HistoryDetailPanel: React.FC<HistoryDetailPanelProps> = ({
         }}
       >
         <div
+          role="tablist"
           className="inline-flex p-1 rounded-lg gap-1"
           style={{
             backgroundColor: 'var(--bg-tertiary)',
@@ -378,6 +388,9 @@ export const HistoryDetailPanel: React.FC<HistoryDetailPanelProps> = ({
           }}
         >
           <button
+            type="button"
+            role="tab"
+            aria-selected={viewMode === 'analysis'}
             onClick={() => onViewModeChange('analysis')}
             className="px-4 py-1.5 rounded-md font-medium text-xs transition-all inline-flex items-center gap-1.5"
             style={{
@@ -390,6 +403,9 @@ export const HistoryDetailPanel: React.FC<HistoryDetailPanelProps> = ({
             <span>{t('history.analysis')}</span>
           </button>
           <button
+            type="button"
+            role="tab"
+            aria-selected={viewMode === 'dynamic'}
             onClick={() => onViewModeChange('dynamic')}
             className="px-4 py-1.5 rounded-md font-medium text-xs transition-all inline-flex items-center gap-1.5"
             style={{
@@ -402,6 +418,9 @@ export const HistoryDetailPanel: React.FC<HistoryDetailPanelProps> = ({
             <span>{t('history.dynamicReport')}</span>
           </button>
           <button
+            type="button"
+            role="tab"
+            aria-selected={viewMode === 'comments'}
             onClick={() => onViewModeChange('comments')}
             className="px-4 py-1.5 rounded-md font-medium text-xs transition-all inline-flex items-center gap-1.5"
             style={{
@@ -627,10 +646,7 @@ export const HistoryDetailPanel: React.FC<HistoryDetailPanelProps> = ({
                   {t('history.noDynamicReportYet')}
                 </h4>
                 <p className="text-sm max-w-md mx-auto mb-6" style={{ color: 'var(--text-muted)' }}>
-                  {t(
-                    'history.generateDynamicReportDesc',
-                    '当前已包含分析报告。点击下方按钮，AI 将根据分析报告为您生成图形化、动态交互式、响应式展现的单页看板。',
-                  )}
+                  {t('history.generateDynamicReportDesc')}
                 </p>
                 <button
                   onClick={onGenerateDynamicReport}
@@ -706,10 +722,15 @@ export const HistoryDetailPanel: React.FC<HistoryDetailPanelProps> = ({
                   />
                 </div>
                 <div className="flex items-center gap-2">
-                  <label className="text-xs font-medium" style={{ color: 'var(--text-muted)' }}>
+                  <label
+                    htmlFor="history-sort-by"
+                    className="text-xs font-medium"
+                    style={{ color: 'var(--text-muted)' }}
+                  >
                     {t('history.sortBy')}:
                   </label>
                   <select
+                    id="history-sort-by"
                     value={sortBy}
                     onChange={(e) => onSortByChange(e.target.value as 'time' | 'likes' | 'replies')}
                     className="theme-input text-xs py-1.5"
@@ -720,10 +741,15 @@ export const HistoryDetailPanel: React.FC<HistoryDetailPanelProps> = ({
                   </select>
                 </div>
                 <div className="flex items-center gap-2">
-                  <label className="text-xs font-medium" style={{ color: 'var(--text-muted)' }}>
+                  <label
+                    htmlFor="history-comments-per-page"
+                    className="text-xs font-medium"
+                    style={{ color: 'var(--text-muted)' }}
+                  >
                     {t('history.commentsPerPage')}:
                   </label>
                   <select
+                    id="history-comments-per-page"
                     value={commentsPerPage}
                     onChange={(e) => onCommentsPerPageChange(Number(e.target.value))}
                     className="theme-input text-xs py-1.5 tabular-nums"

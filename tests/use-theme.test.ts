@@ -113,6 +113,50 @@ describe('useTheme', () => {
     expect(document.documentElement.style.colorScheme).toBe('light');
   });
 
+  it('syncs theme live when settings change in chrome.storage.local', async () => {
+    const matchMedia = createMatchMedia(false);
+    Object.defineProperty(window, 'matchMedia', {
+      configurable: true,
+      value: matchMedia.api,
+    });
+    const listeners = new Set<
+      (changes: Record<string, chrome.storage.StorageChange>, area: string) => void
+    >();
+    const addListener = vi.fn((fn) => listeners.add(fn));
+    const removeListener = vi.fn((fn) => listeners.delete(fn));
+    vi.stubGlobal('chrome', {
+      storage: {
+        onChanged: {
+          addListener,
+          removeListener,
+        },
+      },
+    });
+    extensionApiMock.getSettings.mockResolvedValue({ theme: 'light' });
+
+    const { result, unmount } = renderHook(() => useTheme());
+
+    await act(async () => {
+      await flushMicrotasks();
+    });
+
+    expect(result.current.theme).toBe('light');
+    expect(result.current.resolvedTheme).toBe('light');
+
+    act(() => {
+      for (const listener of listeners) {
+        listener({ settings: { newValue: { theme: 'dark' } } }, 'local');
+      }
+    });
+
+    expect(result.current.theme).toBe('dark');
+    expect(result.current.resolvedTheme).toBe('dark');
+    expect(document.documentElement.classList.contains('dark')).toBe(true);
+
+    unmount();
+    expect(removeListener).toHaveBeenCalledOnce();
+  });
+
   it('falls back to default theme when settings load fails', async () => {
     const matchMedia = createMatchMedia(true);
     Object.defineProperty(window, 'matchMedia', {

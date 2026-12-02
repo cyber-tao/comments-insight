@@ -79,7 +79,14 @@ describe('BasicSettings', () => {
       />,
     );
 
-    const numberInput = screen.getByDisplayValue('100');
+    const numberInput = screen.getByDisplayValue('100') as HTMLInputElement;
+    // Allows clearing the numeric input without committing invalid value, then restores on blur
+    fireEvent.change(numberInput, { target: { value: '' } });
+    expect(numberInput.value).toBe('');
+    expect(onSettingsChange).not.toHaveBeenCalled();
+    fireEvent.blur(numberInput);
+    expect(numberInput.value).toBe('100');
+
     fireEvent.change(numberInput, { target: { value: '250' } });
     expect(onSettingsChange).toHaveBeenCalledWith(
       expect.objectContaining({

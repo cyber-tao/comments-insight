@@ -228,7 +228,33 @@ describe('history hooks', () => {
     expect(result.current.selectedHistoryId).toBe(HISTORY_ID);
     expect(result.current.selectedItem).toBeNull();
     expect(result.current.selectedItemLoading).toBe(false);
-    expect(result.current.selectedItemError).toBe('Failed to load history item');
+    expect(result.current.selectedItemError).toBe('history.loadFailed');
+  });
+
+  it('bounds the history detail cache with LRU eviction', async () => {
+    extensionApiMock.getHistoryItem.mockImplementation(async (id: string) => createHistoryItem(id));
+    const { result } = renderHistoryData();
+    await flushMount();
+
+    await act(async () => {
+      for (let i = 1; i <= 25; i += 1) {
+        await result.current.fetchHistoryItemById(`history-${i}`);
+      }
+    });
+
+    expect(extensionApiMock.getHistoryItem).toHaveBeenCalledTimes(25);
+
+    // Recent item is still cached
+    await act(async () => {
+      await result.current.fetchHistoryItemById('history-25');
+    });
+    expect(extensionApiMock.getHistoryItem).toHaveBeenCalledTimes(25);
+
+    // Evicted oldest item must be refetched
+    await act(async () => {
+      await result.current.fetchHistoryItemById('history-1');
+    });
+    expect(extensionApiMock.getHistoryItem).toHaveBeenCalledTimes(26);
   });
 
   it('exposes initial list failure and retries the same query', async () => {

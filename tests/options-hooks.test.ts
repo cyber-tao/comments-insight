@@ -367,6 +367,32 @@ describe('useSettings', () => {
     expect(toastMock.error).toHaveBeenCalledWith('Failed to load settings: storage unavailable');
   });
 
+  it('reloadLatestSettings discards dirty draft and clears external conflict state', async () => {
+    const updatedSettings = { ...createSettings(), maxComments: 450 };
+    extensionApiMock.getSettings
+      .mockResolvedValueOnce(createSettings())
+      .mockResolvedValueOnce(updatedSettings);
+
+    const { result } = renderHook(() => useSettings());
+
+    await act(async () => {
+      await flushMicrotasks();
+    });
+
+    act(() => {
+      result.current.handleSettingsChange({ maxComments: 250 });
+    });
+
+    await act(async () => {
+      const reloaded = await result.current.reloadLatestSettings();
+      expect(reloaded).toBe(true);
+    });
+
+    expect(result.current.settings?.maxComments).toBe(450);
+    expect(result.current.hasExternalConflict).toBe(false);
+    expect(extensionApiMock.saveSettings).not.toHaveBeenCalled();
+  });
+
   it('exports settings through a download link and shows success toast', async () => {
     const { result } = renderHook(() => useSettings());
     const createObjectURLSpy = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:test');

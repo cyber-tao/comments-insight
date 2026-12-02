@@ -1,14 +1,18 @@
 import { useCallback, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { HistoryItem } from '@/types';
 import { ExtensionAPI } from '@/utils/extension-api';
 import { Logger } from '@/utils/logger';
 import type { HistoryListEntry } from './useHistoryList';
+
+const MAX_HISTORY_CACHE_SIZE = 20;
 
 interface UseHistoryDetailOptions {
   onSelectViewMode: (mode: 'analysis' | 'dynamic' | 'comments') => void;
 }
 
 export function useHistoryDetail({ onSelectViewMode }: UseHistoryDetailOptions) {
+  const { t } = useTranslation();
   const [selectedItem, setSelectedItem] = useState<HistoryItem | null>(null);
   const [selectedHistoryId, setSelectedHistoryId] = useState<string | null>(null);
   const [selectedItemLoading, setSelectedItemLoading] = useState(false);
@@ -35,8 +39,12 @@ export function useHistoryDetail({ onSelectViewMode }: UseHistoryDetailOptions) 
   const fetchHistoryItemById = useCallback(
     async (id: string, options?: { force?: boolean }): Promise<HistoryItem | null> => {
       const force = options?.force === true;
-      const cached = historyItemCacheRef.current.get(id);
+      const cache = historyItemCacheRef.current;
+      const cached = cache.get(id);
       if (cached && !force) {
+        // Refresh insertion order for LRU eviction.
+        cache.delete(id);
+        cache.set(id, cached);
         return cached;
       }
 
@@ -44,7 +52,13 @@ export function useHistoryDetail({ onSelectViewMode }: UseHistoryDetailOptions) 
         const item = await ExtensionAPI.getHistoryItem(id);
 
         if (item) {
-          historyItemCacheRef.current.set(id, item);
+          cache.delete(id);
+          cache.set(id, item);
+          while (cache.size > MAX_HISTORY_CACHE_SIZE) {
+            const oldestKey = cache.keys().next().value;
+            if (oldestKey === undefined) break;
+            cache.delete(oldestKey);
+          }
           return item;
         }
       } catch (error) {
@@ -84,7 +98,7 @@ export function useHistoryDetail({ onSelectViewMode }: UseHistoryDetailOptions) 
         }
         setSelectedItem(item);
         if (!item) {
-          setSelectedItemError('Failed to load history item');
+          setSelectedItemError(t('history.loadFailed'));
           return;
         }
         if (preferredTab) {
@@ -96,7 +110,7 @@ export function useHistoryDetail({ onSelectViewMode }: UseHistoryDetailOptions) 
         }
       }
     },
-    [fetchHistoryItemById, onSelectViewMode],
+    [fetchHistoryItemById, onSelectViewMode, t],
   );
 
   const handleSelectHistoryItem = useCallback(

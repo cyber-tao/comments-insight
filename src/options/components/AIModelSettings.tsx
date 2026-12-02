@@ -57,6 +57,8 @@ export const AIModelSettings: React.FC<AIModelSettingsProps> = ({
   );
   const currentMaxOutputK = tokensToK(maxOutputTokens);
   const maxAllowedOutputK = Math.max(1, Math.floor(maxAllowedOutputTokens / AI.TOKENS_PER_K));
+  const [contextWindowDraft, setContextWindowDraft] = useState<string | null>(null);
+  const [maxOutputDraft, setMaxOutputDraft] = useState<string | null>(null);
 
   const updateContextWindowK = (valK: number) => {
     const contextWindowSize = Math.max(1, valK) * AI.TOKENS_PER_K;
@@ -64,6 +66,8 @@ export const AIModelSettings: React.FC<AIModelSettingsProps> = ({
       AI.MIN_OUTPUT_TOKENS,
       contextWindowSize - AI.INPUT_TOKEN_BUFFER - AI.MIN_AVAILABLE_TOKENS,
     );
+    setContextWindowDraft(null);
+    setMaxOutputDraft(null);
     onSettingsChange({
       aiModel: {
         contextWindowSize,
@@ -74,6 +78,7 @@ export const AIModelSettings: React.FC<AIModelSettingsProps> = ({
 
   const updateMaxOutputK = (valK: number) => {
     const requestedTokens = Math.max(AI.MIN_OUTPUT_TOKENS, valK * AI.TOKENS_PER_K);
+    setMaxOutputDraft(null);
     onSettingsChange({
       aiModel: {
         maxOutputTokens: Math.min(requestedTokens, maxAllowedOutputTokens),
@@ -368,14 +373,17 @@ export const AIModelSettings: React.FC<AIModelSettingsProps> = ({
             <input
               id="ai-context-window"
               type="number"
-              value={currentContextWindowK}
+              value={contextWindowDraft ?? String(currentContextWindowK)}
               onChange={(e) => {
-                const parsedK = parseFiniteIntegerInput(e.target.value);
-                if (parsedK === null) {
+                const raw = e.target.value;
+                const parsedK = parseFiniteIntegerInput(raw);
+                if (parsedK === null || parsedK < minContextWindowK) {
+                  setContextWindowDraft(raw);
                   return;
                 }
                 updateContextWindowK(parsedK);
               }}
+              onBlur={() => setContextWindowDraft(null)}
               className="w-full theme-input tabular-nums"
               min={minContextWindowK}
               step={1}
@@ -411,14 +419,17 @@ export const AIModelSettings: React.FC<AIModelSettingsProps> = ({
             <input
               id="ai-max-output-tokens"
               type="number"
-              value={currentMaxOutputK}
+              value={maxOutputDraft ?? String(currentMaxOutputK)}
               onChange={(e) => {
-                const parsedK = parseFiniteIntegerInput(e.target.value);
-                if (parsedK === null) {
+                const raw = e.target.value;
+                const parsedK = parseFiniteIntegerInput(raw);
+                if (parsedK === null || parsedK < AI.MIN_OUTPUT_TOKENS) {
+                  setMaxOutputDraft(raw);
                   return;
                 }
                 updateMaxOutputK(parsedK);
               }}
+              onBlur={() => setMaxOutputDraft(null)}
               className="w-full theme-input tabular-nums"
               min={AI.MIN_OUTPUT_TOKENS}
               max={maxAllowedOutputK}

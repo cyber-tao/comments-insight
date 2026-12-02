@@ -4,6 +4,7 @@ import { useTheme } from '@/hooks/useTheme';
 import { useConfirm } from '@/hooks/useConfirm';
 import { Logger, LogLevel } from '@/utils/logger';
 import { changeLanguage } from '@/utils/i18n';
+import { downloadTextFile } from '@/utils/download';
 import { ExtensionAPI } from '@/utils/extension-api';
 import { LOG_LEVEL_LABELS, LOG_LEVELS } from '@/config/constants';
 
@@ -77,13 +78,7 @@ export default function Logs() {
     try {
       const targetLogs = activeTab === 'ai' ? aiLogs : systemLogs;
       const data = JSON.stringify(targetLogs, null, 2);
-      const blob = new Blob([data], { type: 'application/json' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `${activeTab}-logs-${Date.now()}.json`;
-      a.click();
-      URL.revokeObjectURL(url);
+      downloadTextFile(data, `${activeTab}-logs-${Date.now()}.json`, 'application/json');
     } catch (error) {
       Logger.error('[Logs] Failed to export', { error });
     }

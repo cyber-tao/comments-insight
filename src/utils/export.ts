@@ -5,6 +5,7 @@ import { HistoryItem, Comment } from '../types';
 import { REGEX, EXPORT_DEFAULTS, LIMITS } from '../config/constants';
 import { t } from './i18n';
 import { formatDateTimeFromTimestamp, formatCommentTimestamp } from './date-formatter';
+import { downloadTextFile } from './download';
 import { STATIC_REPORT_CSP, sanitizeReportDom } from './html-sanitizer';
 
 function createStaticReportHtml(rawHtml: string): string {
@@ -137,7 +138,7 @@ export function exportCommentsAsCSV(comments: Comment[], title?: string, filenam
     ? `${sanitizeFilename(title)}_comments_${timestamp}.csv`
     : `comments_${timestamp}.csv`;
 
-  downloadFile(csvWithBom, filename || defaultFilename, 'text/csv');
+  downloadTextFile(csvWithBom, filename || defaultFilename, 'text/csv');
 }
 
 /**
@@ -187,7 +188,7 @@ ${item.analysis.markdown}
     .substring(0, LIMITS.EXPORT_ISO_TIMESTAMP_LENGTH);
   const defaultFilename = `${sanitizeFilename(item.title)}_analysis_${timestamp}.md`;
 
-  downloadFile(markdown, filename || defaultFilename, 'text/markdown');
+  downloadTextFile(markdown, filename || defaultFilename, 'text/markdown');
 }
 
 /**
@@ -207,23 +208,5 @@ export function exportAnalysisAsHTML(item: HistoryItem, filename?: string): void
   const defaultFilename = `${sanitizeFilename(item.title)}_dynamic_report_${timestamp}.html`;
 
   const staticHtml = createStaticReportHtml(item.analysis.dynamicHtml);
-  downloadFile(staticHtml, filename || defaultFilename, 'text/html;charset=utf-8');
-}
-
-/**
- * Download file helper
- * @param content - File content
- * @param filename - Filename
- * @param mimeType - MIME type
- */
-function downloadFile(content: string, filename: string, mimeType: string): void {
-  const blob = new Blob([content], { type: mimeType });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = filename;
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-  URL.revokeObjectURL(url);
+  downloadTextFile(staticHtml, filename || defaultFilename, 'text/html;charset=utf-8');
 }

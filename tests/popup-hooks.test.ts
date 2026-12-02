@@ -621,6 +621,7 @@ describe('popup hooks', () => {
       url: PAGE_URL,
       title: PAGE_TITLE,
       domain: 'youtube.com',
+      tabId: 7,
     });
     expect(extensionApiMock.getCrawlingConfig).toHaveBeenCalledWith('www.youtube.com');
     expect(extensionApiMock.getHistoryByUrl).toHaveBeenCalledWith(PAGE_URL);
@@ -653,9 +654,13 @@ describe('popup hooks', () => {
       await result.current.refreshPageStatus();
     });
 
-    expect(result.current.pageStatus).toMatchObject({
+    expect(result.current.pageStatus).toEqual({
       extracted: false,
       analyzed: false,
+      extractedAt: undefined,
+      analyzedAt: undefined,
+      commentsCount: undefined,
+      historyId: undefined,
       hasConfig: false,
     });
     expect(loggerMock.warn).toHaveBeenCalledWith('[usePageInfo] Failed to check config status', {

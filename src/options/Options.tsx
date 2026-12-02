@@ -34,6 +34,7 @@ const Options: React.FC = () => {
     loadError,
     hasExternalConflict,
     retryLoad,
+    reloadLatestSettings,
     handleSettingsChange,
     handleExport,
     handleImport,
@@ -135,14 +136,22 @@ const Options: React.FC = () => {
         {hasExternalConflict && (
           <div
             role="alert"
-            className="mb-5 p-4 rounded-xl text-sm font-medium"
+            className="mb-5 p-4 rounded-xl text-sm font-medium flex flex-wrap items-center justify-between gap-3"
             style={{
               backgroundColor: 'var(--accent-warning-soft)',
               color: 'var(--accent-warning)',
               border: '1px solid rgba(217, 119, 6, 0.3)',
             }}
           >
-            {t('options.settingsConflict')}
+            <span>{t('options.settingsConflict')}</span>
+            <button
+              type="button"
+              disabled={loading || saving}
+              onClick={() => void reloadLatestSettings()}
+              className="theme-button-secondary px-3 py-1.5 text-xs shrink-0"
+            >
+              {t('common.reloadPage')}
+            </button>
           </div>
         )}
 

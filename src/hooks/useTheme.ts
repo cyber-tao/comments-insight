@@ -1,7 +1,11 @@
 import { useState, useEffect, useCallback } from 'react';
-import { THEME } from '@/config/constants';
+import { STORAGE, THEME } from '@/config/constants';
 import { ExtensionAPI } from '@/utils/extension-api';
 import { applyThemeToDocument, ThemeMode, ResolvedTheme } from '@/utils/theme-applier';
+
+function isValidThemeMode(value: unknown): value is ThemeMode {
+  return value === 'light' || value === 'dark' || value === 'system';
+}
 
 export function useTheme() {
   const [theme, setTheme] = useState<ThemeMode>(THEME.DEFAULT);
@@ -18,7 +22,7 @@ export function useTheme() {
     const loadTheme = async () => {
       try {
         const settings = await ExtensionAPI.getSettings();
-        const savedTheme = (settings?.theme as ThemeMode | undefined) || THEME.DEFAULT;
+        const savedTheme = isValidThemeMode(settings?.theme) ? settings.theme : THEME.DEFAULT;
         if (cancelled) {
           return;
         }
@@ -35,6 +39,33 @@ export function useTheme() {
 
     return () => {
       cancelled = true;
+    };
+  }, [applyTheme]);
+
+  useEffect(() => {
+    if (typeof chrome === 'undefined' || !chrome.storage?.onChanged) {
+      return;
+    }
+
+    const handleStorageChange = (
+      changes: Record<string, chrome.storage.StorageChange>,
+      area: string,
+    ) => {
+      if (area !== 'local' || !changes[STORAGE.SETTINGS_KEY]) {
+        return;
+      }
+      const nextSettings = changes[STORAGE.SETTINGS_KEY].newValue as
+        | { theme?: unknown }
+        | undefined;
+      if (isValidThemeMode(nextSettings?.theme)) {
+        setTheme(nextSettings.theme);
+        applyTheme(nextSettings.theme);
+      }
+    };
+
+    chrome.storage.onChanged.addListener(handleStorageChange);
+    return () => {
+      chrome.storage.onChanged.removeListener(handleStorageChange);
     };
   }, [applyTheme]);
 

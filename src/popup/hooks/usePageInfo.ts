@@ -9,6 +9,7 @@ export interface PageInfo {
   url: string;
   title: string;
   domain: string;
+  tabId?: number;
 }
 
 export interface PageStatus {
@@ -47,9 +48,13 @@ export function usePageInfo() {
         }));
       } else {
         setPageStatus((prev) => ({
-          ...prev,
           extracted: false,
           analyzed: false,
+          extractedAt: undefined,
+          analyzedAt: undefined,
+          commentsCount: undefined,
+          historyId: undefined,
+          hasConfig: prev.hasConfig,
         }));
       }
     } catch (error) {
@@ -80,18 +85,22 @@ export function usePageInfo() {
         url: tab.url,
         title: tab.title || '',
         domain: getDomain(tab.url) || TEXT.UNKNOWN,
+        tabId: tab.id,
       };
       setPageInfo(info);
 
       if (tab.url) {
+        let hostname: string | null = null;
         try {
-          const u = new URL(tab.url);
-          await checkConfigStatus(u.hostname);
+          hostname = new URL(tab.url).hostname;
         } catch {
           // ignore invalid url
         }
+        await Promise.all([
+          hostname ? checkConfigStatus(hostname) : Promise.resolve(),
+          checkPageStatus(tab.url),
+        ]);
       }
-      await checkPageStatus(tab.url);
 
       return info;
     } catch (error) {

@@ -539,4 +539,30 @@ describe('SelectorTester', () => {
       expect(screen.getByText('Tab closed')).toBeTruthy();
     });
   });
+
+  it('submits selector test on Enter key press', async () => {
+    render(<SelectorTester />);
+
+    await waitFor(() => {
+      expect(storageGet).toHaveBeenCalledWith(STORAGE.SELECTOR_TESTER_STATE_KEY);
+    });
+
+    const input = screen.getByPlaceholderText('popup.selectorTesterPlaceholder');
+    fireEvent.change(input, { target: { value: '.reply-item' } });
+    sendMessage.mockResolvedValueOnce({
+      success: true,
+      total: 1,
+      items: ['Reply text'],
+    });
+
+    fireEvent.keyDown(input, { key: 'Enter' });
+
+    await waitFor(() => {
+      expect(sendMessage).toHaveBeenCalledWith({
+        type: MESSAGES.TEST_SELECTOR,
+        payload: { selector: '.reply-item', selectorType: 'css' },
+      });
+    });
+    expect(screen.getByText('Reply text')).toBeTruthy();
+  });
 });

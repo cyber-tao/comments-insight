@@ -56,6 +56,7 @@ function createSettingsState(overrides: Partial<ReturnType<typeof useSettingsMoc
     loadError: null,
     hasExternalConflict: false,
     retryLoad: vi.fn(),
+    reloadLatestSettings: vi.fn(),
     handleSettingsChange: vi.fn(),
     handleExport: vi.fn(),
     handleImport: vi.fn(),
@@ -99,11 +100,16 @@ describe('Options', () => {
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
-  it('shows an external conflict warning without replacing settings controls', () => {
-    useSettingsMock.mockReturnValue(createSettingsState({ hasExternalConflict: true }));
+  it('shows an external conflict warning with reload action without replacing settings controls', () => {
+    const reloadLatestSettings = vi.fn();
+    useSettingsMock.mockReturnValue(
+      createSettingsState({ hasExternalConflict: true, reloadLatestSettings }),
+    );
     render(<Options />);
-    expect(screen.getByRole('alert').textContent).toBe('options.settingsConflict');
+    expect(screen.getByRole('alert').textContent).toContain('options.settingsConflict');
     expect(screen.getByText('basic-settings')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'common.reloadPage' }));
+    expect(reloadLatestSettings).toHaveBeenCalledOnce();
   });
 
   it('renders extension tab actions and delegates import/export/theme changes', () => {

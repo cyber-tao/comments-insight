@@ -25,6 +25,11 @@ const History: React.FC = () => {
   const [commentSearchTerm, setCommentSearchTerm] = useState('');
   const [currentPage, setCurrentPage] = useState(1);
   const [commentsPerPage, setCommentsPerPage] = useState(PAGINATION.DEFAULT_PER_PAGE);
+  const [isFullscreen, setIsFullscreen] = useState(
+    () =>
+      typeof window !== 'undefined' &&
+      new URLSearchParams(window.location.search).get('fullscreen') === 'true',
+  );
   const listContainerRef = useRef<HTMLDivElement | null>(null);
   const resetListScroll = useCallback(() => {}, []);
 
@@ -166,9 +171,23 @@ const History: React.FC = () => {
     setCurrentPage(1);
   }, [commentSearchTerm, selectedItem]);
 
-  const isFullscreen =
-    typeof window !== 'undefined' &&
-    new URLSearchParams(window.location.search).get('fullscreen') === 'true';
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const handlePopState = () => {
+      setIsFullscreen(new URLSearchParams(window.location.search).get('fullscreen') === 'true');
+    };
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, []);
+
+  const handleExitFullscreen = useCallback(() => {
+    if (typeof window !== 'undefined' && window.history?.replaceState) {
+      const url = new URL(window.location.href);
+      url.searchParams.delete('fullscreen');
+      window.history.replaceState({}, '', url.toString());
+    }
+    setIsFullscreen(false);
+  }, []);
 
   if (isFullscreen) {
     return (
@@ -181,6 +200,8 @@ const History: React.FC = () => {
           selectedItemError={selectedItemError}
           selectedItemLoading={selectedItemLoading}
           viewMode={viewMode}
+          isFullscreen={isFullscreen}
+          onExitFullscreen={handleExitFullscreen}
           resolvedTheme={resolvedTheme}
           exportPostContentInMarkdown={exportPostContentInMarkdown}
           commentSearchTerm={commentSearchTerm}
@@ -269,6 +290,8 @@ const History: React.FC = () => {
           selectedItemError={selectedItemError}
           selectedItemLoading={selectedItemLoading}
           viewMode={viewMode}
+          isFullscreen={isFullscreen}
+          onExitFullscreen={handleExitFullscreen}
           resolvedTheme={resolvedTheme}
           exportPostContentInMarkdown={exportPostContentInMarkdown}
           commentSearchTerm={commentSearchTerm}

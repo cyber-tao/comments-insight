@@ -6,6 +6,7 @@ import { API } from '@/config/constants';
 import { resolveCrawlingConfigLastUpdated } from '@/utils/crawling-config';
 import { crawlingConfigSchema } from '@/utils/storage-validation';
 import { Logger } from '../../utils/logger';
+import { downloadTextFile } from '@/utils/download';
 import { matchesDomain } from '@/utils/url';
 import { DownloadIcon, RefreshIcon, UploadIcon } from '@/components/Icons';
 import { ConfigList } from './ConfigList';
@@ -149,13 +150,11 @@ export const ConfigSettings: React.FC<Props> = ({
     setExportError(null);
     const exportConfigs = selectedConfigs.map(toExportableCrawlingConfig);
     const json = JSON.stringify(exportConfigs, null, 2);
-    const blob = new Blob([json], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `comments-insight-crawling-configs-${Date.now()}.json`;
-    a.click();
-    URL.revokeObjectURL(url);
+    downloadTextFile(
+      json,
+      `comments-insight-crawling-configs-${Date.now()}.json`,
+      'application/json',
+    );
   };
 
   const updateFieldInArray = (
