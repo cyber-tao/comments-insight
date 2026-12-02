@@ -13,6 +13,34 @@ function hasContentMutation(mutations: MutationRecord[]): boolean {
   );
 }
 
+export function isScrollableContainer(container: Element): boolean {
+  if (container.scrollHeight <= container.clientHeight) {
+    return false;
+  }
+  const inlineOverflow = (container as HTMLElement).style?.overflow;
+  const inlineOverflowY = (container as HTMLElement).style?.overflowY;
+  if (
+    inlineOverflow === 'hidden' ||
+    inlineOverflow === 'clip' ||
+    inlineOverflowY === 'hidden' ||
+    inlineOverflowY === 'clip'
+  ) {
+    return false;
+  }
+  if (typeof window !== 'undefined' && typeof window.getComputedStyle === 'function') {
+    try {
+      const style = window.getComputedStyle(container);
+      const overflowY = style.overflowY || style.overflow;
+      if (overflowY === 'hidden' || overflowY === 'clip') {
+        return false;
+      }
+    } catch {
+      // Ignore synthetic elements that cannot be passed to getComputedStyle.
+    }
+  }
+  return true;
+}
+
 /**
  * PageController handles page interactions like scrolling and waiting for DOM updates
  */
@@ -124,9 +152,7 @@ export class PageController {
     observer.observe(container, { childList: true, subtree: true, characterData: true });
 
     try {
-      const isScrollable =
-        container.scrollHeight > container.clientHeight &&
-        (container as HTMLElement).style.overflow !== 'hidden';
+      const isScrollable = isScrollableContainer(container);
 
       if (isScrollable) {
         const scrollStep = SCROLL.CONTAINER_SCROLL_STEP;

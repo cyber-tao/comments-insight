@@ -86,6 +86,10 @@ export class TaskPersistence {
     if (!this.enabled) {
       return;
     }
+    if (this.persistTimer) {
+      clearTimeout(this.persistTimer);
+      this.persistTimer = null;
+    }
     return this.stateMutex.withLock(async () => {
       try {
         await ErrorHandler.withRetry(

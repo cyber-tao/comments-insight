@@ -1,6 +1,7 @@
 import 'fake-indexeddb/auto';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { CommentsInsightDatabase, HistoryStore } from '../src/background/storage/HistoryStore';
+import { TokenStatsStore } from '../src/background/storage/TokenStatsStore';
 import { DEFAULT_SETTINGS, SettingsStore } from '../src/background/storage/SettingsStore';
 import { CrawlingConfigStore } from '../src/background/storage/CrawlingConfigStore';
 import { DataMigrator } from '../src/background/storage/DataMigrator';
@@ -844,6 +845,20 @@ describe('SettingsStore endpoint-bound credential patches', () => {
       apiUrl: secondEndpoint,
       apiKey: 'enc:second-key',
     });
+  });
+});
+
+describe('TokenStatsStore input validation', () => {
+  it('ignores non-positive and non-finite token usage without writing to storage', async () => {
+    vi.clearAllMocks();
+    const store = new TokenStatsStore();
+    await store.recordTokenUsage(0);
+    await store.recordTokenUsage(-10);
+    await store.recordTokenUsage(Number.NaN);
+    await store.recordTokenUsage(Number.POSITIVE_INFINITY);
+
+    expect(mockStorageGet).not.toHaveBeenCalled();
+    expect(mockStorageSet).not.toHaveBeenCalled();
   });
 });
 

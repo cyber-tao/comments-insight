@@ -3,6 +3,7 @@ import { SimplifiedNode } from '@/types';
 import { Logger } from '@/utils/logger';
 import { getCurrentHostname } from '@/utils/url';
 import { queryXPathAll } from '@/utils/dom-query';
+import { findElementByRule } from '../utils/selector-rule';
 import { DOMSimplifier } from '../DOMSimplifier';
 import { DomStructureResponse, SelectorTestResponse } from '@/types/messages';
 import { getTools } from './tools';
@@ -56,15 +57,10 @@ export async function getPostInfo(): Promise<{
   let videoTime: string | undefined;
   let postContent: string | undefined;
 
-  const queryElement = (selectorRule: {
-    selector: string;
-    type: 'css' | 'xpath';
-  }): Element | null => {
-    if (selectorRule.type === 'xpath') {
-      const results = queryXPathAll(document, selectorRule.selector);
-      return results.length > 0 ? results[0] : null;
-    }
-    return document.querySelector(selectorRule.selector);
+  const readElementTime = (element: Element): string | undefined => {
+    const datetime =
+      element.tagName.toLowerCase() === 'time' ? element.getAttribute('datetime')?.trim() : '';
+    return datetime || element.textContent?.trim() || undefined;
   };
 
   try {
@@ -74,16 +70,21 @@ export async function getPostInfo(): Promise<{
       payload: { domain: hostname },
     });
 
-    if (response?.config?.videoTime?.selector) {
-      const element = queryElement(response.config.videoTime);
+    const timeRules = [response?.config?.postTime, response?.config?.videoTime];
+    for (const rule of timeRules) {
+      if (!rule?.selector) continue;
+      const element = findElementByRule(document, rule);
       if (element) {
-        videoTime = element.textContent?.trim() || undefined;
-        Logger.debug('[Content] Extracted videoTime from config selector', { videoTime });
+        videoTime = readElementTime(element);
+        if (videoTime) {
+          Logger.debug('[Content] Extracted post/video time from config selector', { videoTime });
+          break;
+        }
       }
     }
 
     if (response?.config?.postContent?.selector) {
-      const element = queryElement(response.config.postContent);
+      const element = findElementByRule(document, response.config.postContent);
       if (element) {
         postContent = element.textContent?.trim() || undefined;
         Logger.debug('[Content] Extracted postContent from config selector', {

@@ -9,7 +9,7 @@ import {
   ReplyConfig,
   SelectorRule,
 } from '../../types';
-import { PageController } from '../PageController';
+import { PageController, isScrollableContainer } from '../PageController';
 import { Logger } from '../../utils/logger';
 import { ErrorCode, ExtensionError } from '@/utils/error-types';
 import {
@@ -203,19 +203,18 @@ export class ConfiguredStrategy implements ExtractionStrategy {
           this.config.fields.find((f) => f.name === 'content'),
           initialBoundaries,
         );
+        let boundaries = initialBoundaries;
         if (!preContent) {
           await abortableDelay(TIMING.SCROLL_PAUSE_MS, budget.signal);
+          boundaries = this.getRootFieldBoundaries(itemElement);
         }
 
-        const fieldsVersion = this.getFieldVersion(
-          itemElement,
-          this.config.fields,
-          this.getRootFieldBoundaries(itemElement),
-        );
+        const fieldsVersion = this.getFieldVersion(itemElement, this.config.fields, boundaries);
         const comment = await this.extractCommentFromElement(
           itemElement as HTMLElement,
           budget.platform,
           budget.signal,
+          boundaries,
         );
         if (!comment) continue;
 
@@ -233,12 +232,7 @@ export class ConfiguredStrategy implements ExtractionStrategy {
 
         if (
           budget.totalCount < budget.maxComments &&
-          fieldsVersion ===
-            this.getFieldVersion(
-              itemElement,
-              this.config.fields,
-              this.getRootFieldBoundaries(itemElement),
-            )
+          fieldsVersion === this.getFieldVersion(itemElement, this.config.fields, boundaries)
         ) {
           this.processedVersions.set(itemElement, {
             version: this.getElementVersion(itemElement, this.config.fields, false),
@@ -674,9 +668,7 @@ export class ConfiguredStrategy implements ExtractionStrategy {
     if (!state.scrolledForExpand) return;
     state.scrolledForExpand = false;
 
-    const isScrollable =
-      container.scrollHeight > container.clientHeight &&
-      (container as HTMLElement).style?.overflow !== 'hidden';
+    const isScrollable = isScrollableContainer(container);
     if (isScrollable && container.scrollTop < state.maxContainerScrollTop) {
       if (typeof container.scrollTo === 'function') {
         container.scrollTo({ top: state.maxContainerScrollTop, behavior: 'instant' });
@@ -755,27 +747,22 @@ export class ConfiguredStrategy implements ExtractionStrategy {
         this.config.fields.find((f) => f.name === 'content'),
         initialBoundaries,
       );
+      let boundaries = initialBoundaries;
       if (!preContent) {
         await abortableDelay(TIMING.SCROLL_PAUSE_MS, budget.signal);
+        boundaries = this.getRootFieldBoundaries(rootEl);
       }
 
-      const preFieldsVersion = this.getFieldVersion(
-        rootEl,
-        this.config.fields,
-        this.getRootFieldBoundaries(rootEl),
-      );
+      const preFieldsVersion = this.getFieldVersion(rootEl, this.config.fields, boundaries);
       const comment = await this.extractCommentFromElement(
         rootEl as HTMLElement,
         budget.platform,
         budget.signal,
+        boundaries,
       );
       if (!comment) continue;
 
-      const postFieldsVersion = this.getFieldVersion(
-        rootEl,
-        this.config.fields,
-        this.getRootFieldBoundaries(rootEl),
-      );
+      const postFieldsVersion = this.getFieldVersion(rootEl, this.config.fields, boundaries);
       const existing = state.rootNodesById.get(comment.id);
       if (existing) {
         existing.element = rootEl as HTMLElement;
@@ -1280,6 +1267,7 @@ export class ConfiguredStrategy implements ExtractionStrategy {
     element: HTMLElement,
     platform: Platform,
     signal?: AbortSignal,
+    boundaries?: ReadonlySet<Element>,
   ): Promise<Comment | null> {
     try {
       checkAborted(signal);
@@ -1288,7 +1276,7 @@ export class ConfiguredStrategy implements ExtractionStrategy {
         element,
         this.config.fields,
         platform,
-        this.getRootFieldBoundaries(element),
+        boundaries ?? this.getRootFieldBoundaries(element),
       );
       if (!comment) return null;
 

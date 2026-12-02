@@ -722,8 +722,7 @@ export class TaskManager {
         return;
       }
 
-      const stopKeepingWorkerAlive =
-        task.type === 'analyze' ? this.keepWorkerAlive(controller.signal) : undefined;
+      const stopKeepingWorkerAlive = this.keepWorkerAlive(controller.signal);
       try {
         const result = await executor(task, controller.signal);
         const latest = this.tasks.get(nextTaskId);

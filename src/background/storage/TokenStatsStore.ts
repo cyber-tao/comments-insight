@@ -13,6 +13,9 @@ export class TokenStatsStore {
   private tokenMutex = new Mutex();
 
   async recordTokenUsage(tokens: number): Promise<void> {
+    if (!Number.isFinite(tokens) || tokens <= 0) {
+      return;
+    }
     return this.tokenMutex.withLock(async () => {
       try {
         const stats = await this.getTokenStats();

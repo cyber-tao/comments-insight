@@ -19,17 +19,14 @@ import i18n, { changeLanguage } from '../utils/i18n';
 Logger.setStorageWriter((entry) => getLogStore().saveSystemLog(entry));
 Logger.info('Comments Insight Service Worker loaded');
 
-// Migration: remove legacy plaintext AI key persisted under chrome.storage.local
-// The verified config now lives only in AIService memory; see AIService.rememberVerifiedConfig.
-void (async () => {
+const initPromise = (async () => {
+  // Migration: remove legacy plaintext AI key persisted under chrome.storage.local.
+  // The verified config now lives only in AIService memory; see AIService.rememberVerifiedConfig.
   try {
     await chrome.storage.local.remove(STORAGE.LAST_VERIFIED_AI_MODEL_KEY);
   } catch (error) {
     Logger.warn('[Background] Failed to clear legacy verified AI model key', { error });
   }
-})();
-
-const initPromise = (async () => {
   await new DataMigrator().migrate();
   // Apply the user's language preference before any background-originated
   // strings (notifications, persisted task errors) are produced.
@@ -80,6 +77,9 @@ chrome.runtime.onInstalled.addListener(() => {
 chrome.runtime.onConnect.addListener((port) => {
   if (port.name === 'ai-bridge') {
     Logger.debug('[Background] AI Bridge Port connected');
+    port.onDisconnect?.addListener(() => {
+      messageRouter.handlePortDisconnect(port);
+    });
     port.onMessage.addListener((message) => {
       void (async () => {
         try {

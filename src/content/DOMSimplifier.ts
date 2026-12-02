@@ -3,6 +3,36 @@ import { getShadowRoot } from '@/utils/dom-query';
 import { Logger } from '@/utils/logger';
 import { DOM } from '@/config/constants';
 
+const IGNORED_TAGS = new Set([
+  'script',
+  'style',
+  'svg',
+  'path',
+  'noscript',
+  'meta',
+  'link',
+  'iframe',
+  'head',
+  'hr',
+]);
+
+const IGNORED_ATTRS = new Set([
+  'style',
+  'd', // SVG path data (usually huge)
+  'onclick',
+  'onmouseover',
+  'onmouseout',
+  'onmousedown',
+  'onmouseup',
+  'onkeydown',
+  'onkeyup',
+  'onkeypress',
+  'onchange',
+  'onsubmit',
+  'class',
+  'id',
+]);
+
 /**
  * Options for DOM simplification.
  */
@@ -188,21 +218,7 @@ export class DOMSimplifier {
 
     const tag = element.tagName.toLowerCase();
     // Ignore technical tags
-    if (
-      [
-        'script',
-        'style',
-        'svg',
-        'path',
-        'noscript',
-        'meta',
-        'link',
-        'iframe',
-        'head',
-        'hr',
-        'link',
-      ].includes(tag)
-    ) {
+    if (IGNORED_TAGS.has(tag)) {
       return true;
     }
 
@@ -279,29 +295,13 @@ export class DOMSimplifier {
    * Get key attributes that might help identify comment elements
    */
   private getKeyAttributes(element: Element): Record<string, string> | undefined {
-    const ignoredAttrs = new Set([
-      'style',
-      'd', // SVG path data (usually huge)
-      'onclick',
-      'onmouseover',
-      'onmouseout',
-      'onmousedown',
-      'onmouseup',
-      'onkeydown',
-      'onkeyup',
-      'onkeypress',
-      'onchange',
-      'onsubmit',
-      'class',
-      'id',
-    ]);
     const attrs: Record<string, string> = {};
     let hasAttrs = false;
 
     if (element.attributes) {
       for (let i = 0; i < element.attributes.length; i++) {
         const attr = element.attributes[i];
-        if (ignoredAttrs.has(attr.name)) {
+        if (IGNORED_ATTRS.has(attr.name)) {
           continue;
         }
 
@@ -441,56 +441,61 @@ export class DOMSimplifier {
    * @returns String representation
    */
   public nodeToString(node: SimplifiedNode, indent: number = 0): string {
+    const parts: string[] = [];
+    this.appendNodeString(node, indent, parts);
+    return parts.join('');
+  }
+
+  private appendNodeString(node: SimplifiedNode, indent: number, parts: string[]): void {
     const spaces = '  '.repeat(indent);
-    let result = `${spaces}<${node.tag}`;
+    parts.push(`${spaces}<${node.tag}`);
 
     // Add ID
     if (node.id) {
-      result += ` id="${node.id}"`;
+      parts.push(` id="${node.id}"`);
     }
 
     // Add classes
     if (node.classes && node.classes.length > 0) {
-      result += ` class="${node.classes.join(' ')}"`;
+      parts.push(` class="${node.classes.join(' ')}"`);
     }
 
     // Add attributes
     if (node.attributes) {
       for (const [key, value] of Object.entries(node.attributes)) {
-        result += ` ${key}="${value}"`;
+        parts.push(` ${key}="${value}"`);
       }
     }
 
     // Add child count if not expanded
     if (!node.expanded && node.childCount > 0) {
-      result += ` childCount="${node.childCount}"`;
+      parts.push(` childCount="${node.childCount}"`);
     }
 
-    result += '>';
+    parts.push('>');
 
     let hasContent = false;
 
     // Add text content if available
     if (node.text && node.text.trim().length > 0) {
-      result += ` ${node.text}`;
+      parts.push(` ${node.text}`);
       hasContent = true;
     }
 
     // Add children if expanded
     if (node.expanded && node.children && node.children.length > 0) {
-      result += '\n';
+      parts.push('\n');
       for (const child of node.children) {
-        result += this.nodeToString(child, indent + 1) + '\n';
+        this.appendNodeString(child, indent + 1, parts);
+        parts.push('\n');
       }
-      result += spaces;
+      parts.push(spaces);
     } else if (!node.expanded && node.childCount > 0) {
-      if (!hasContent) result += '\n'; // Only add newline if no text was added inline
-      result += `${spaces}  <!-- ${node.childCount} children (not expanded) -->`;
-      if (!hasContent) result += `\n${spaces}`;
+      if (!hasContent) parts.push('\n'); // Only add newline if no text was added inline
+      parts.push(`${spaces}  <!-- ${node.childCount} children (not expanded) -->`);
+      if (!hasContent) parts.push(`\n${spaces}`);
     }
 
-    result += `</${node.tag}>`;
-
-    return result;
+    parts.push(`</${node.tag}>`);
   }
 }

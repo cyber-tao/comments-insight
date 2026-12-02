@@ -651,5 +651,47 @@ describe('MessageRouter', () => {
         },
       });
     });
+
+    it('stops sending heartbeats to a disconnected port while keeping in-flight request alive', async () => {
+      vi.useFakeTimers();
+      try {
+        const analysisHandlers = await import('../src/background/handlers/analysis');
+        const handleAIExtractContentMock = vi.mocked(analysisHandlers.handleAIExtractContent);
+        let resolveRequest!: (value: { comments: [] }) => void;
+        handleAIExtractContentMock.mockImplementation(
+          async () =>
+            new Promise((resolve) => {
+              resolveRequest = resolve;
+            }),
+        );
+        const firstPort = createMockPort();
+        const secondPort = createMockPort();
+        const request = {
+          id: 'disconnect-request-id',
+          type: MESSAGES.AI_EXTRACT_CONTENT,
+          payload: { chunks: ['<div>comment</div>'] },
+        } as PortMessage;
+
+        const firstPromise = router.handlePortMessage(firstPort, request);
+        await Promise.resolve();
+        await Promise.resolve();
+
+        router.handlePortDisconnect(firstPort);
+        await vi.advanceTimersByTimeAsync(1100);
+        expect(firstPort.postMessage).not.toHaveBeenCalled();
+
+        const secondPromise = router.handlePortMessage(secondPort, request);
+        await Promise.resolve();
+        resolveRequest({ comments: [] });
+        await Promise.all([firstPromise, secondPromise]);
+
+        expect(secondPort.postMessage).toHaveBeenCalledWith({
+          id: request.id,
+          response: { comments: [] },
+        });
+      } finally {
+        vi.useRealTimers();
+      }
+    });
   });
 });

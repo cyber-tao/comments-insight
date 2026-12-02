@@ -213,6 +213,12 @@ export class MessageRouter {
     this.handlers.set(type, handler as HandlerFunction);
   }
 
+  handlePortDisconnect(port: chrome.runtime.Port): void {
+    for (const activity of this.portActivity.values()) {
+      activity.ports.delete(port);
+    }
+  }
+
   /**
    * Handle message from a long-lived port connection
    * @param port - Chrome runtime port

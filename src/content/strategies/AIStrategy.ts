@@ -168,12 +168,14 @@ export class AIStrategy implements ExtractionStrategy {
         : sectionElement.children,
     );
     const queueRegion = (node: Node): void => {
-      let element = node instanceof Element ? node : node.parentElement;
-      if (!element || !sectionElement.contains(element)) return;
       if (sectionElement.shadowRoot) {
-        pendingElements.add(sectionElement);
+        if (sectionElement.shadowRoot.contains(node) || sectionElement.contains(node)) {
+          pendingElements.add(sectionElement);
+        }
         return;
       }
+      let element = node instanceof Element ? node : node.parentElement;
+      if (!element || !sectionElement.contains(element)) return;
       // Keep the containing thread's author and parent context when a reply or
       // text node changes, without observing or resending the rest of the page.
       while (element !== sectionElement && element.parentElement !== sectionElement) {
@@ -186,12 +188,21 @@ export class AIStrategy implements ExtractionStrategy {
       for (const mutation of mutations) {
         if (mutation.target === sectionElement && mutation.type === 'childList') {
           for (const node of mutation.addedNodes) queueRegion(node);
+        } else if (sectionElement.shadowRoot && mutation.target === sectionElement.shadowRoot) {
+          pendingElements.add(sectionElement);
         } else {
           queueRegion(mutation.target);
         }
       }
     });
     observer.observe(sectionElement, { childList: true, subtree: true, characterData: true });
+    if (sectionElement.shadowRoot) {
+      observer.observe(sectionElement.shadowRoot, {
+        childList: true,
+        subtree: true,
+        characterData: true,
+      });
+    }
 
     let iterationCount = 0;
 
@@ -359,49 +370,29 @@ export class AIStrategy implements ExtractionStrategy {
     current: Comment[],
     platform: Platform,
     onAdded?: () => void,
-    remainingBudget: number = Number.MAX_SAFE_INTEGER,
   ): number {
     const commentsByHash = new Map(
       previous.map((comment) => [generateCommentHash(comment), comment]),
     );
     let added = 0;
-    let remaining = remainingBudget;
     for (const comment of current) {
       const hash = generateCommentHash(comment);
       const existing = commentsByHash.get(hash);
       if (existing) {
         const replies = existing.replies || [];
         Object.assign(existing, comment, { id: existing.id, platform, replies });
-        if (remaining > 0 && comment.replies?.length) {
-          const addedReplies = this.mergeComments(
-            replies,
-            comment.replies,
-            platform,
-            onAdded,
-            remaining,
-          );
-          added += addedReplies;
-          remaining -= addedReplies;
+        if (comment.replies?.length) {
+          added += this.mergeComments(replies, comment.replies, platform, onAdded);
         }
       } else {
-        if (remaining <= 0) break;
         const replies: Comment[] = [];
         const merged = { ...comment, id: comment.id || hash, platform, replies };
         previous.push(merged);
         commentsByHash.set(hash, merged);
         added += 1;
-        remaining -= 1;
         onAdded?.();
-        if (remaining > 0 && comment.replies?.length) {
-          const addedReplies = this.mergeComments(
-            replies,
-            comment.replies,
-            platform,
-            onAdded,
-            remaining,
-          );
-          added += addedReplies;
-          remaining -= addedReplies;
+        if (comment.replies?.length) {
+          added += this.mergeComments(replies, comment.replies, platform, onAdded);
         }
       }
     }

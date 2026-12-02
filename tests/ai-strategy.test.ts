@@ -549,6 +549,29 @@ describe('AIStrategy execution', () => {
       expect(aiServiceMock.callAI).toHaveBeenCalledOnce();
     });
 
+    it('observes mutations inside the selected shadowRoot during subsequent scrolls', async () => {
+      const shadow = document.querySelector('#comments')!.attachShadow({ mode: 'open' });
+      shadow.innerHTML = '<article>Shadow comment 1</article>';
+      aiServiceMock.callAI
+        .mockResolvedValueOnce({ comments: [createComment('first')] })
+        .mockResolvedValueOnce({ comments: [createComment('second')] });
+      const pageController = createPageController();
+      vi.mocked(pageController.scrollContainer).mockImplementation(async () => {
+        const nextArticle = document.createElement('article');
+        nextArticle.textContent = 'Shadow comment 2';
+        shadow.appendChild(nextArticle);
+        return { contentChanged: true };
+      });
+
+      const comments = await new AIStrategy(pageController).execute(2, 'test-platform');
+
+      expect(comments).toHaveLength(2);
+      expect(aiServiceMock.callAI).toHaveBeenCalledTimes(2);
+      expect(aiServiceMock.callAI.mock.calls[1][0].payload.chunks.join('')).toContain(
+        'Shadow comment 2',
+      );
+    });
+
     it('merges repeated parent and reply identities while retaining replies absent from later views', async () => {
       const root = createComment('root');
       const child = createComment('child');

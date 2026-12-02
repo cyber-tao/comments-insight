@@ -141,4 +141,22 @@ describe('PageController scroll mutation detection', () => {
     expect(disconnect).toHaveBeenCalledOnce();
     expect(vi.getTimerCount()).toBe(0);
   });
+
+  it('falls back to window scrolling when container has computed overflowY: hidden', async () => {
+    const windowScrollTo = vi.spyOn(window, 'scrollTo').mockImplementation(() => {});
+    const originalGetComputedStyle = window.getComputedStyle;
+    vi.spyOn(window, 'getComputedStyle').mockImplementation((el) => {
+      if (el === container) {
+        return { overflow: 'hidden', overflowY: 'hidden' } as CSSStyleDeclaration;
+      }
+      return originalGetComputedStyle(el);
+    });
+
+    const result = new PageController().scrollContainer(container);
+    await vi.runAllTimersAsync();
+    await result;
+
+    expect(container.scrollTo).not.toHaveBeenCalled();
+    expect(windowScrollTo).toHaveBeenCalled();
+  });
 });

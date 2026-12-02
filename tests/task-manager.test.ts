@@ -640,10 +640,10 @@ describe('TaskManager', () => {
       ['analyze', 'complete', 1],
       ['analyze', 'fail', 1],
       ['analyze', 'cancel', 1],
-      ['extract', 'complete', 0],
-      ['config', 'complete', 0],
+      ['extract', 'complete', 1],
+      ['config', 'complete', 1],
     ] as const)(
-      'only keeps the worker alive for running %s tasks (%s)',
+      'keeps the worker alive while running %s tasks and stops on %s',
       async (type, outcome, calls) => {
         vi.useFakeTimers();
         let finishWork!: () => void;

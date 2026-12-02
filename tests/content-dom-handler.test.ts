@@ -135,6 +135,25 @@ describe('content/handlers/tools & dom', () => {
       });
     });
 
+    it('extracts postTime with datetime attribute and traverses shadow DOM', async () => {
+      const host = document.createElement('shreddit-post');
+      const shadow = host.attachShadow({ mode: 'open' });
+      shadow.innerHTML =
+        '<faceplate-timeago><time datetime="2026-08-18T10:00:00Z">2 hours ago</time></faceplate-timeago>';
+      document.body.appendChild(host);
+
+      sendMessageMock.mockResolvedValue({
+        config: {
+          postTime: { selector: 'shreddit-post faceplate-timeago time[datetime]', type: 'css' },
+          videoTime: { selector: '.unused', type: 'css' },
+        },
+      });
+
+      const info = await getPostInfo();
+
+      expect(info.videoTime).toBe('2026-08-18T10:00:00Z');
+    });
+
     it('falls back cleanly when sendMessage fails or selectors do not match', async () => {
       sendMessageMock.mockRejectedValue(new Error('Background unavailable'));
 

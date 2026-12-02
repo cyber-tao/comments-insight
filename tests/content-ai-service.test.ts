@@ -349,4 +349,26 @@ describe('ContentAIService', () => {
     expect(connectMock).toHaveBeenCalledTimes(1 + AI.PORT.MAX_RECONNECT_ATTEMPTS);
     expect(vi.getTimerCount()).toBe(0);
   });
+
+  it('does not reopen port on reconnect timer if all pending requests were already cancelled', async () => {
+    const service = new ContentAIService();
+    const controller = new AbortController();
+    const promise = service.callAI(
+      {
+        type: 'AI_EXTRACT_CONTENT',
+        payload: { chunks: ['<div>comment</div>'] },
+      },
+      controller.signal,
+    );
+    const disconnectListener = addDisconnectListener.mock.calls[0]?.[0] as () => void;
+
+    disconnectListener();
+    controller.abort();
+    await expect(promise).rejects.toMatchObject({ code: ErrorCode.TASK_CANCELLED });
+
+    const callsAfterAbort = connectMock.mock.calls.length;
+    await vi.advanceTimersByTimeAsync(AI.PORT.RECONNECT_MAX_DELAY_MS);
+    expect(connectMock).toHaveBeenCalledTimes(callsAfterAbort);
+    expect(vi.getTimerCount()).toBe(0);
+  });
 });

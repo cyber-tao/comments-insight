@@ -166,6 +166,10 @@ export class ContentAIService {
     this.clearReconnectTimer();
     this.reconnectTimer = setTimeout(() => {
       this.reconnectTimer = null;
+      if (this.pendingRequests.size === 0) {
+        this.reconnectAttempts = 0;
+        return;
+      }
       this.connect();
 
       if (this.portState === 'connected') {

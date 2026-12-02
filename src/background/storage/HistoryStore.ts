@@ -161,13 +161,12 @@ export class HistoryStore {
           return 0;
         }
 
-        const itemsToDelete = await db.history
+        const idsToDelete = (await db.history
           .orderBy('extractedAt')
           .reverse()
           .offset(HISTORY.MAX_ITEMS)
-          .toArray();
+          .primaryKeys()) as string[];
         checkHistoryWriteCancelled(signal);
-        const idsToDelete = itemsToDelete.map((historyItem) => historyItem.id);
         await db.history.bulkDelete(idsToDelete);
         checkHistoryWriteCancelled(signal);
         await db.historyMetadata.bulkDelete(idsToDelete);
