@@ -1372,7 +1372,7 @@ async function runAllAutomatedTests() {
       await logsPage.click('.ai-log');
       await logsPage.waitForSelector('.log-detail-inline');
       if (attempt === 0) {
-        await logsPage.click('.log-actions .btn-secondary');
+        await logsPage.click('.log-actions .theme-button-secondary');
         const copied = await logsPage.evaluate(() => globalThis.copiedLogText);
         assert(copied?.startsWith('Long sample prompt'), 'Log copy did not preserve the prompt');
       }
