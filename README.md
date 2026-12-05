@@ -81,7 +81,7 @@ The screenshots follow the discussion on YOUCAR’s Yangwang U9 Xtreme speed-tes
 
 ## ✨ Features
 
-- 🧲 **Comment extraction.** Use built-in or custom site rules to collect comments and nested replies. AI-assisted rule generation checks selectors against the page before saving them. The popup shows progress, and extraction tasks stop if their source page changes.
+- 🧲 **Comment extraction.** Use built-in or custom site rules to collect comments and nested replies. Inline emoji images in comments, replies, and post content are restored as readable text so emoji-only discussions are preserved for search, CSV export, and AI analysis. AI-assisted rule generation checks selectors against the page before saving them. The popup shows progress, and extraction tasks stop if their source page changes.
 - 🧠 **AI Analysis**:
   - **Scalable Processing**: Automatically batches large comment sets with concurrency control (up to 3 concurrent requests) to handle long threads efficiently.
   - **Streaming Responses**: Streams Chat Completions, OpenAI Responses, and Anthropic Messages output, keeps long requests alive with activity-based timeouts, and shows live receiving progress in Popup and History actions.
@@ -93,6 +93,7 @@ The screenshots follow the discussion on YOUCAR’s Yangwang U9 Xtreme speed-tes
 - 🧩 **Scraper Config**:
   - Automatically generate/edit/import/export per-site configs.
   - Visual selector validation and caching for performance.
+  - **Scheduled Rule Update Checks**: Periodically checks GitHub (`default_rules.json`) for updates (enabled by default every 24 hours; configurable or toggleable in Options) and alerts via toolbar badge, Popup banner, Options tab badge/banner, and desktop notifications with direct diff-preview sync.
 - 🗂️ **History & Logs**:
   - **Token Tracking**: Locally records token usage stats for better cost management.
   - IndexedDB history storage with metadata-only paging and search for fast browsing.
@@ -110,10 +111,10 @@ The extension sends credentials and any data needed for the requested AI operati
 
 ## 🧱 Architecture
 
-- **Background**: The Service Worker runs migrations before initializing `TaskManager`, owns streaming `AIService` calls, and persists data through stores injected by `ServiceContainer`. UI requests use `START_*` messages; background jobs send validated `RUN_*` commands to content scripts.
+- **Background**: The Service Worker runs migrations before initializing `TaskManager`, owns streaming `AIService` calls, schedules periodic GitHub rule checks in `CrawlingConfigUpdateService` via `chrome.alarms`, and persists data through stores injected by `ServiceContainer`. UI requests use `START_*` messages; background jobs send validated `RUN_*` commands to content scripts.
 - **Content Scripts**: Accept validated content-only commands, perform abortable DOM traversal and `MutationObserver`-powered interactions, and return extraction/configuration outcomes to the background task.
-- **Popup**: Main control center for triggering tasks, viewing page status, and monitoring granular real-time progress.
-- **Options**: AI provider presets, protocol and model configuration, prompts, and scraper management.
+- **Popup**: Main control center for triggering tasks, viewing page status, monitoring granular real-time progress, and surfacing crawling-rule update banners.
+- **Options**: AI provider presets, protocol and model configuration, prompts, scraper management, and automatic crawling-rule update check settings with diff-preview sync.
 - **History**: Browses Dexie-backed extraction records, reruns analysis, monitors streaming progress, and exports sanitized reports.
 - **Sandbox**: An opaque-origin, network-blocked iframe that sanitizes model-generated HTML and renders only static HTML/CSS without `chrome.*` APIs or extension-page privileges.
 
@@ -121,7 +122,7 @@ The extension sends credentials and any data needed for the requested AI operati
 
 ```
 src/
-  background/            # Service Worker
+  background/            # Service Worker (TaskManager, AIService, CrawlingConfigUpdateService, ...)
     ai/                  # AI helpers: CommentAnalyzer, PromptBuilder, TimestampNormalizer
     handlers/            # Message handlers: extraction, analysis, config, history, settings, task, misc
     storage/             # Dexie/chrome.storage stores + DataMigrator
@@ -129,7 +130,7 @@ src/
     handlers/            # Message handlers: extraction, config-generation, dom, tools
     prompts.ts           # Extraction/config prompts bundled into the content chunk
     strategies/          # AIStrategy, ConfiguredStrategy, AIConfigGenerator
-    utils/               # Chunker, abort helpers
+    utils/               # Chunker, abort, selector-rule, text-extract (emoji restoration)
   popup/                 # Extension popup UI
   options/               # Options page: settings & scraper configs
   history/               # History page: browsing & re-analysis
@@ -200,6 +201,7 @@ The extension keeps one active configuration. Existing configurations retain Cha
 - **AI Model.** Configure the provider, protocol, endpoint, model ID, context window, and output token limit to match the service you use.
 - **DOM Analysis**: Configure advanced parameters like `initialDepth`, `expandDepth`, and `maxDepth` for complex pages.
 - **Prompts**: Customize labels/placeholders like `{comments_data}`, `{post_content}`, etc.
+- **Crawling Config Updates**: Toggle automatic checks, set the check interval (12h / 24h / 7d), check manually, and preview/sync remote rule diffs in **Options → Crawling Configurations**.
 - **Developer Mode**: Enable in Settings to see "View AI Logs" and selector testing tools.
 
 ## 🧰 Tech Stack

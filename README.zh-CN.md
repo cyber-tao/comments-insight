@@ -81,7 +81,7 @@
 
 ## ✨ 核心功能
 
-- 🧲 **评论提取**。使用内置或自定义站点规则收集评论和嵌套回复。AI 辅助生成的规则会先在当前页面验证选择器，再保存。弹窗显示提取进度，来源页面变化时，提取任务会停止。
+- 🧲 **评论提取**。使用内置或自定义站点规则收集评论和嵌套回复，并将评论、回复和帖子正文中的内联表情图片还原为可读文本，使纯表情讨论也能被保留用于搜索、CSV 导出与 AI 分析。AI 辅助生成的规则会先在当前页面验证选择器，再保存。弹窗显示提取进度，来源页面变化时，提取任务会停止。
 - 🧠 **AI 分析**:
   - **大规模并发处理**: 自动对长评论流进行分批处理，支持多达 3 个并发请求，大幅提升分析速度。
   - **流式响应**: 支持 Chat Completions、OpenAI Responses 和 Anthropic Messages 流式输出，通过响应活动刷新超时计时，并在弹窗和历史记录操作中显示实时接收进度。
@@ -93,6 +93,7 @@
 - 🧩 **爬虫配置**:
   - 支持按站点全自动生成、编辑、导入/导出爬取配置。
   - 可视化选择器验证与性能缓存。
+  - **定时检查规则更新**: 默认每 24 小时检查 GitHub（`default_rules.json`）是否有新规则（可在选项页配置频率或开关），发现更新时通过扩展徽标、Popup 横幅、选项页标签徽标/横幅及桌面通知提醒，并支持直达差异预览同步。
 - 🗂️ **历史与日志**:
   - **Token 消耗统计**: 在本地记录 Token 用量统计，帮助掌握使用成本。
   - 使用 IndexedDB 保存历史记录，并通过元数据分页和搜索提升列表浏览性能。
@@ -110,10 +111,10 @@ API 密钥以加密形式保存在扩展的本地存储中。用于加密的数�
 
 ## 🧱 架构设计
 
-- **Background（后台）**: Service Worker 先执行数据迁移，再初始化 `TaskManager`，统一处理流式 `AIService` 调用，并通过 `ServiceContainer` 注入的 Store 持久化数据。UI 使用 `START_*` 消息创建任务，后台任务再向内容脚本发送经过验证的 `RUN_*` 命令。
+- **Background（后台）**: Service Worker 先执行数据迁移，再初始化 `TaskManager`，统一处理流式 `AIService` 调用，通过 `CrawlingConfigUpdateService` 与 `chrome.alarms` 调度 GitHub 默认规则定时检查，并通过 `ServiceContainer` 注入的 Store 持久化数据。UI 使用 `START_*` 消息创建任务，后台任务再向内容脚本发送经过验证的 `RUN_*` 命令。
 - **Content Scripts（内容脚本）**: 只接受经过验证的内容端命令，执行可取消的 DOM 遍历和 `MutationObserver` 交互，并把提取或配置结果返回后台任务。
-- **Popup（弹窗）**: 控制中心，用于触发任务、查看页面状态以及监控细粒度实时进度。
-- **Options（选项）**: 选择 AI 服务商预设，配置协议、模型、提示词和爬虫规则。
+- **Popup（弹窗）**: 控制中心，用于触发任务、查看页面状态、监控细粒度实时进度以及展示爬取规则更新提示横幅。
+- **Options（选项）**: 选择 AI 服务商预设，配置协议、模型、提示词、爬虫规则，以及配置自动爬取规则更新检查与差异预览同步。
 - **History（历史）**: 浏览基于 Dexie 保存的提取记录、重新分析、监控流式进度并导出经过清洗的报告。
 - **Sandbox（沙箱）**: 禁止联网的不透明源 iframe；对模型生成的 HTML 进行清洗，只渲染静态 HTML/CSS，不具备 `chrome.*` API 或扩展页面权限。
 
@@ -121,7 +122,7 @@ API 密钥以加密形式保存在扩展的本地存储中。用于加密的数�
 
 ```
 src/
-  background/            # Service Worker
+  background/            # Service Worker（TaskManager、AIService、CrawlingConfigUpdateService 等）
     ai/                  # AI 辅助：CommentAnalyzer、PromptBuilder、TimestampNormalizer
     handlers/            # 消息处理器：extraction、analysis、config、history、settings、task、misc
     storage/             # Dexie/chrome.storage 存储 + DataMigrator
@@ -129,7 +130,7 @@ src/
     handlers/            # 消息处理器：extraction、config-generation、dom、tools
     prompts.ts           # 随内容脚本打包的抽取/配置提示词
     strategies/          # AIStrategy、ConfiguredStrategy、AIConfigGenerator
-    utils/               # Chunker、abort 辅助
+    utils/               # Chunker、abort、selector-rule、text-extract（表情还原）
   popup/                 # 扩展弹窗 UI
   options/               # 选项页：设置与爬取配置
   history/               # 历史页：浏览与重新分析
@@ -200,6 +201,7 @@ AI 辅助生成规则、评论分析和可视化报告支持 OpenAI Chat Complet
 - **AI 模型**。根据所用服务配置服务商、协议、端点、模型 ID、上下文长度和输出 Token 上限。
 - **DOM 分析**。针对复杂页面，可配置 `initialDepth`、`expandDepth` 和 `maxDepth` 等高级参数。
 - **提示词**: 可通过 `{comments_data}`, `{post_content}` 等占位符自定义分析逻辑。
+- **爬取配置更新**: 在 **选项 → 爬取配置** 中可开关自动检查、设置检查间隔（12 小时 / 24 小时 / 7 天）、手动立即检查并预览同步远程规则差异。
 - **开发者模式**: 开启后可在弹窗中查看“AI 日志”和选择器测试工具。
 
 ## 🧰 技术栈
@@ -221,8 +223,8 @@ AI 辅助生成规则、评论分析和可视化报告支持 OpenAI Chat Complet
 - `bun run preview`: 预览生产构建
 - `bun run package`: 构建并打包发布（生成 .zip）
 - `bun run typecheck`: 执行 TypeScript 类型检查
-- `bun run lint` 运行 ESLint 并检查本地化覆盖情况。
-- `bun run i18n:check` 检查八套界面翻译和 Chrome 扩展元数据。
+- `bun run lint`: 运行 ESLint 并检查本地化覆盖情况
+- `bun run i18n:check`: 检查八套界面翻译和 Chrome 扩展元数据
 - `bun run lint:fix`: 执行代码检查并自动修复
 - `bun run format`: 使用 Prettier 格式化代码
 - `bun run format:check`: 使用 Prettier 检查格式
