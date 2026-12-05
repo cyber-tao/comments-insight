@@ -32,7 +32,12 @@ import {
   scoreExpandCandidate,
   scoreLoadMoreRoots,
 } from '@/utils/comment-tree';
-import { findElementByRule, findElementsByRule, readField } from '../utils/selector-rule';
+import {
+  findElementByRule,
+  findElementsByRule,
+  readField,
+  readFieldValue,
+} from '../utils/selector-rule';
 import { createYieldBudget } from '../utils/yield';
 import { generateCommentHash } from '@/utils/comment-hash';
 import { checkAborted, abortableDelay } from '../utils/abort';
@@ -1215,9 +1220,7 @@ export class ConfiguredStrategy implements ExtractionStrategy {
     const matches = findElementsByRule(context, field.rule);
     for (const match of matches) {
       if (match === context || this.nearestParentItem(match, boundaries) === context) {
-        const value = (
-          field.attribute ? match.getAttribute(field.attribute) : match.textContent
-        )?.trim();
+        const value = readFieldValue(match, field);
         if (value) return value;
       }
     }

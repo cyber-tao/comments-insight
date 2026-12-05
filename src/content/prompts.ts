@@ -46,7 +46,8 @@ Rules:
 2. **Text Only**: Extract clear text for content. Remove "Reply", "Share" button texts if possible.
 3. **Missing Data**: If a field (like likes) is missing, use null or "0".
 4. **Accuracy**: Do not hallucinate content. Only extract what is present.
-5. **No Markdown**: Return RAW JSON only.`;
+5. **No Markdown**: Return RAW JSON only.
+6. **Preserve Emoji Images**: If a comment or reply contains inline emoji/emoticon \`<img>\` elements (such as \`<img alt="😂">\`, \`<img alt="[doge]">\`, or \`<img title="...">\`), include their emoji or alt/title text inline in \`"content"\` at the same position (use \`[emoji]\` when an emoji image has no descriptive text attribute). Do not omit emoji-only comments or replies.`;
 
 export const PROMPT_GENERATE_CRAWLING_CONFIG = `You are an expert Web Scraper Configuration Generator.
 Your task is to analyze the provided HTML (Simplified DOM) and generate a **JSON Configuration** directly mapping to the following TypeScript interface.

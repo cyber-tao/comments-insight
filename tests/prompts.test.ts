@@ -7,6 +7,7 @@ import {
   DEFAULT_ANALYSIS_PROMPT_TEMPLATE,
   DEFAULT_DYNAMIC_REPORT_PROMPT_TEMPLATE,
 } from '../src/utils/prompts';
+import { PROMPT_EXTRACT_COMMENTS_FROM_HTML } from '../src/content/prompts';
 import { PromptBuilder } from '../src/background/ai/PromptBuilder';
 import { LANGUAGES } from '../src/config/constants/ui';
 
@@ -216,6 +217,13 @@ describe('Prompts Utils', () => {
       expect(extracted.startsWith('<!DOCTYPE html>')).toBe(true);
       expect(extracted.endsWith('</body></html>')).toBe(true);
       expect(extracted).toContain('```inline```');
+    });
+  });
+
+  describe('Content extraction prompts', () => {
+    it('instructs AI extraction to preserve inline emoji images and emoji-only comments', () => {
+      expect(PROMPT_EXTRACT_COMMENTS_FROM_HTML).toContain('Preserve Emoji Images');
+      expect(PROMPT_EXTRACT_COMMENTS_FROM_HTML).toContain('[emoji]');
     });
   });
 });

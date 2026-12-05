@@ -96,4 +96,5 @@ export const ANALYSIS_FORMAT = {
   UNKNOWN_TITLE: 'Untitled',
   UNKNOWN_URL: 'N/A',
   UNKNOWN_CONTENT: 'N/A',
+  EMOJI_IMAGE_PLACEHOLDER: '[emoji]',
 };

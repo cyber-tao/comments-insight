@@ -1241,4 +1241,64 @@ describe('ConfiguredStrategy', () => {
       }
     }
   });
+
+  it('extracts inline emoji images and emoji-only comments and replies without losing them', async () => {
+    const biliHost = document.createElement('bili-comment-thread-renderer');
+    const biliShadow = biliHost.attachShadow({ mode: 'open' });
+    biliShadow.innerHTML = `
+      <div class="user"><img class="avatar" alt="Avatar" src="https://i0.hdslb.com/avatar.jpg" />BiliUser</div>
+      <div class="text"><span>好耶</span><img alt="[doge]" src="https://i0.hdslb.com/bfs/emote/doge.png" /></div>
+      <div class="reply-container">
+        <div class="reply-item">
+          <span class="user">ReplyOnlyEmoji</span>
+          <p class="text"><img alt="😂" src="https://i0.hdslb.com/bfs/emote/laugh.png" /></p>
+        </div>
+        <div class="reply-item">
+          <span class="user">ReplyNoAlt</span>
+          <p class="text">冲<img class="note-content-emoji" alt="" src="https://cdn.example.com/emoji.png" /></p>
+        </div>
+      </div>
+    `;
+
+    document.body.innerHTML = `
+      <section id="comments-root">
+        <div class="comment-item" id="c-emoji-only-1">
+          <span class="user"><img class="avatar" alt="Avatar1" src="https://example.com/a1.png" />SameAuthor</span>
+          <p class="text"><img alt="🔥" src="https://example.com/fire.svg" /></p>
+        </div>
+        <div class="comment-item" id="c-emoji-only-2">
+          <span class="user">SameAuthor</span>
+          <p class="text"><img alt="👍" src="https://example.com/up.svg" /></p>
+        </div>
+      </section>
+    `;
+    biliHost.className = 'comment-item';
+    document.getElementById('comments-root')!.appendChild(biliHost);
+
+    const config = createConfig('css');
+    const comments = await executeStrategy(
+      new ConfiguredStrategy(mockPageController, config),
+      10,
+      undefined,
+      3,
+    );
+
+    expect(comments).toHaveLength(3);
+    expect(comments[0]).toMatchObject({ username: 'SameAuthor', content: '🔥' });
+    expect(comments[1]).toMatchObject({ username: 'SameAuthor', content: '👍' });
+    expect(comments[0].id).not.toBe(comments[1].id);
+    expect(comments[2]).toMatchObject({
+      username: 'BiliUser',
+      content: '好耶[doge]',
+    });
+    expect(comments[2].replies).toHaveLength(2);
+    expect(comments[2].replies[0]).toMatchObject({
+      username: 'ReplyOnlyEmoji',
+      content: '😂',
+    });
+    expect(comments[2].replies[1]).toMatchObject({
+      username: 'ReplyNoAlt',
+      content: '冲[emoji]',
+    });
+  });
 });

@@ -4,6 +4,7 @@ import { Logger } from '@/utils/logger';
 import { getCurrentHostname } from '@/utils/url';
 import { queryXPathAll } from '@/utils/dom-query';
 import { findElementByRule } from '../utils/selector-rule';
+import { extractTextWithEmojis } from '../utils/text-extract';
 import { DOMSimplifier } from '../DOMSimplifier';
 import { DomStructureResponse, SelectorTestResponse } from '@/types/messages';
 import { getTools } from './tools';
@@ -29,7 +30,7 @@ export function handleTestSelector(
     const total = elements.length;
     const limited = elements.slice(0, LIMITS.SELECTOR_TEST_MAX_RESULTS);
     const items = limited.map((element) => {
-      const normalized = (element.textContent || '').replace(REGEX.WHITESPACE, ' ').trim();
+      const normalized = extractTextWithEmojis(element).replace(REGEX.WHITESPACE, ' ').trim();
       if (normalized.length <= LIMITS.SELECTOR_TEST_MAX_TEXT_LENGTH) {
         return normalized;
       }
@@ -86,7 +87,7 @@ export async function getPostInfo(): Promise<{
     if (response?.config?.postContent?.selector) {
       const element = findElementByRule(document, response.config.postContent);
       if (element) {
-        postContent = element.textContent?.trim() || undefined;
+        postContent = extractTextWithEmojis(element) || undefined;
         Logger.debug('[Content] Extracted postContent from config selector', {
           length: postContent?.length || 0,
         });

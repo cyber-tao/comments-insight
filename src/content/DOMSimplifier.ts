@@ -222,8 +222,24 @@ export class DOMSimplifier {
       return true;
     }
 
-    // Ignore obviously hidden elements
-    if (element.getAttribute('hidden') !== null || element.getAttribute('aria-hidden') === 'true') {
+    // Ignore obviously hidden elements, except descriptive emoji images marked aria-hidden.
+    if (element.getAttribute('hidden') !== null) {
+      return true;
+    }
+    if (element.getAttribute('aria-hidden') === 'true') {
+      if (
+        tag === 'img' &&
+        Boolean(
+          element.getAttribute('alt')?.trim() ||
+          element.getAttribute('title')?.trim() ||
+          element.getAttribute('aria-label')?.trim() ||
+          /emoji|emote|emoticon|sticker|face|biaoqing/i.test(
+            typeof element.className === 'string' ? element.className : '',
+          ),
+        )
+      ) {
+        return false;
+      }
       return true;
     }
 

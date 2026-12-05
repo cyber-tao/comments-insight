@@ -106,13 +106,27 @@ describe('content/handlers/tools & dom', () => {
         error: 'Invalid selector',
       });
     });
+
+    it('preserves inline emoji images in selector test previews', () => {
+      document.body.innerHTML =
+        '<div class="item">Nice <img alt="😂" src="https://example.com/1f602.svg" />!</div>';
+      const sendResponse = vi.fn();
+
+      handleTestSelector({ selector: '.item', selectorType: 'css' }, sendResponse);
+
+      expect(sendResponse).toHaveBeenCalledWith({
+        success: true,
+        total: 1,
+        items: ['Nice 😂!'],
+      });
+    });
   });
 
   describe('getPostInfo', () => {
     it('extracts videoTime and postContent using configured CSS and XPath selectors', async () => {
       document.body.innerHTML = `
         <span class="video-duration"> 12:34 </span>
-        <article><div class="post-body">Main post description</div></article>
+        <article><div class="post-body">Main post description <img alt="[doge]" src="https://example.com/doge.png" /></div></article>
       `;
       sendMessageMock.mockResolvedValue({
         config: {
@@ -131,7 +145,7 @@ describe('content/handlers/tools & dom', () => {
         url: window.location.href,
         title: 'Sample Post Title',
         videoTime: '12:34',
-        postContent: 'Main post description',
+        postContent: 'Main post description [doge]',
       });
     });
 

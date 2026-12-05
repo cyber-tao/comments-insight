@@ -293,6 +293,22 @@ describe('DOMSimplifier', () => {
       expect(ids.filter(Boolean).length).toBe(1); // Only visible element has id
     });
 
+    it('should keep aria-hidden emoji img elements that carry descriptive attributes', () => {
+      document.body.innerHTML = `
+        <div id="container">
+          <img id="emoji-img" aria-hidden="true" alt="😂" src="https://example.com/1f602.svg" />
+          <img id="decor-img" aria-hidden="true" src="https://example.com/bg.png" />
+        </div>
+      `;
+      const element = document.getElementById('container')!;
+      const simplifier = new DOMSimplifier();
+
+      const result = simplifier.simplifyElement(element, { maxDepth: 2 });
+      const ids = result.children?.map((c) => c.id) || [];
+      expect(ids).toContain('emoji-img');
+      expect(ids).not.toContain('decor-img');
+    });
+
     it('should ignore elements in ignoreElements set', () => {
       document.body.innerHTML = `
         <div id="container">

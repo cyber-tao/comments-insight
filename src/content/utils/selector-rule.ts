@@ -1,5 +1,6 @@
 import type { FieldSelector, SelectorRule } from '@/types';
 import { querySelectorAllDeep, queryXPathAll } from '@/utils/dom-query';
+import { extractTextWithEmojis } from './text-extract';
 
 export function findElementsByRule(
   context: Document | Element,
@@ -23,11 +24,19 @@ export function findElementByRule(
   return findElementsByRule(context, rule, 1)[0] || null;
 }
 
+export function readFieldValue(element: Element, field: FieldSelector): string | null {
+  if (field.attribute) {
+    return element.getAttribute(field.attribute)?.trim() || null;
+  }
+  if (field.name === 'content') {
+    return extractTextWithEmojis(element) || null;
+  }
+  return element.textContent?.trim() || null;
+}
+
 export function readField(context: Element, field?: FieldSelector): string | null {
   if (!field) return null;
   const element = findElementByRule(context, field.rule);
   if (!element) return null;
-  return (
-    (field.attribute ? element.getAttribute(field.attribute) : element.textContent)?.trim() || null
-  );
+  return readFieldValue(element, field);
 }
