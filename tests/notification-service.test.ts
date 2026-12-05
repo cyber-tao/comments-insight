@@ -267,4 +267,38 @@ describe('NotificationService', () => {
       );
     });
   });
+
+  describe('showCrawlingConfigUpdateAvailable', () => {
+    it('creates a deep-linked update notification and navigates to crawling sync preview on click', async () => {
+      await notificationService.showCrawlingConfigUpdateAvailable({
+        addedDomains: ['bilibili.com'],
+        updatedDomains: ['youtube.com'],
+        totalChanges: 2,
+      });
+
+      expect(mockNotificationCreate).toHaveBeenCalledWith(
+        'config_update_available::src/options/index.html?tab=crawling&action=sync',
+        expect.objectContaining({
+          type: 'basic',
+          iconUrl: 'chrome-extension://id/icons/icon-48.png',
+          buttons: expect.any(Array),
+        }),
+      );
+
+      const createdId = mockNotificationCreate.mock.calls[0][0] as string;
+      notificationService.setupNotificationHandlers();
+      const clickHandler = mockOnClicked.addListener.mock.calls[0][0];
+      const buttonHandler = mockOnButtonClicked.addListener.mock.calls[0][0];
+
+      clickHandler(createdId);
+      buttonHandler(createdId, 0);
+      buttonHandler(createdId, 1);
+
+      expect(mockTabsCreate).toHaveBeenCalledTimes(2);
+      expect(mockTabsCreate).toHaveBeenNthCalledWith(1, {
+        url: 'chrome-extension://id/src/options/index.html?tab=crawling&action=sync',
+      });
+      expect(mockNotificationClear).toHaveBeenCalledTimes(3);
+    });
+  });
 });

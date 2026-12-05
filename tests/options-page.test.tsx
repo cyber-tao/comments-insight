@@ -2,12 +2,19 @@
  * @vitest-environment jsdom
  */
 
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import Options from '../src/options/Options';
 
 const useSettingsMock = vi.hoisted(() => vi.fn());
 const useThemeMock = vi.hoisted(() => vi.fn());
+const extensionApiMock = vi.hoisted(() => ({
+  getCrawlingConfigUpdateState: vi.fn(),
+}));
+
+vi.mock('../src/utils/extension-api', () => ({
+  ExtensionAPI: extensionApiMock,
+}));
 
 vi.mock('../src/options/hooks/useSettings', () => ({
   useSettings: useSettingsMock,
@@ -34,8 +41,20 @@ vi.mock('../src/options/components/AdvancedSettings', () => ({
 }));
 
 vi.mock('../src/options/components/ConfigSettings', () => ({
-  ConfigSettings: ({ initialDomain }: { initialDomain?: string | null }) => (
-    <div>{initialDomain ? `config-settings:${initialDomain}` : 'config-settings'}</div>
+  ConfigSettings: ({
+    initialDomain,
+    initialAction,
+  }: {
+    initialDomain?: string | null;
+    initialAction?: 'sync' | null;
+  }) => (
+    <div>
+      {initialDomain
+        ? `config-settings:${initialDomain}`
+        : initialAction
+          ? `config-settings:${initialAction}`
+          : 'config-settings'}
+    </div>
   ),
 }));
 
@@ -72,6 +91,10 @@ describe('Options', () => {
     window.history.replaceState(null, '', '/');
     useSettingsMock.mockReturnValue(createSettingsState());
     useThemeMock.mockReturnValue({ setTheme: vi.fn() });
+    extensionApiMock.getCrawlingConfigUpdateState.mockResolvedValue({
+      hasUpdate: false,
+      summary: { addedDomains: [], updatedDomains: [], totalChanges: 0 },
+    });
   });
 
   it('shows loading state until settings are available', () => {
@@ -152,5 +175,20 @@ describe('Options', () => {
     render(<Options />);
 
     expect(screen.getByText('config-settings:example.com')).toBeTruthy();
+  });
+
+  it('opens crawling tab on action=sync deep link and renders pending update badge count', async () => {
+    window.history.replaceState(null, '', '/?tab=crawling&action=sync');
+    extensionApiMock.getCrawlingConfigUpdateState.mockResolvedValueOnce({
+      hasUpdate: true,
+      summary: { addedDomains: ['bilibili.com'], updatedDomains: ['youtube.com'], totalChanges: 2 },
+    });
+
+    render(<Options />);
+
+    expect(screen.getByText('config-settings:sync')).toBeTruthy();
+    await waitFor(() => {
+      expect(screen.getByText('2')).toBeTruthy();
+    });
   });
 });

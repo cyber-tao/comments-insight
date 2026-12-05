@@ -1,4 +1,5 @@
 import { ICONS, PATHS, LIMITS, NOTIFICATION_KEYS } from '@/config/constants';
+import type { CrawlingConfigUpdateSummary } from '@/types';
 import { Logger } from '@/utils/logger';
 import { generateUniqueId } from '@/utils/id-generator';
 import i18n from '@/utils/i18n';
@@ -51,6 +52,29 @@ export class NotificationService {
       await chrome.notifications.create(notificationId, options);
     } catch (error) {
       Logger.error('[NotificationService] Failed to show error notification', { error });
+    }
+  }
+
+  async showCrawlingConfigUpdateAvailable(summary: CrawlingConfigUpdateSummary): Promise<void> {
+    try {
+      const notificationId = `config_update_available::${PATHS.OPTIONS_PAGE}?tab=crawling&action=sync`;
+      const options = {
+        type: 'basic' as const,
+        iconUrl: chrome.runtime.getURL(ICONS.ICON_48),
+        title: i18n.t('common.appName'),
+        message: i18n.t(NOTIFICATION_KEYS.CRAWLING_CONFIG_UPDATE_AVAILABLE, {
+          count: summary.totalChanges,
+        }),
+        buttons: [
+          { title: i18n.t('notification.reviewUpdates', { defaultValue: 'Review Updates' }) },
+          { title: i18n.t('notification.dismiss', { defaultValue: 'Dismiss' }) },
+        ],
+        requireInteraction: false,
+      };
+
+      await chrome.notifications.create(notificationId, options);
+    } catch (error) {
+      Logger.error('[NotificationService] Failed to show config update notification', { error });
     }
   }
 
@@ -117,16 +141,23 @@ export class NotificationService {
     }
   }
 
+  private isNavigableNotification(notificationId: string): boolean {
+    return (
+      notificationId.startsWith('task_completed_') ||
+      notificationId.startsWith('config_update_available')
+    );
+  }
+
   setupNotificationHandlers(): void {
     chrome.notifications.onClicked.addListener((notificationId) => {
-      if (notificationId.startsWith('task_completed_')) {
+      if (this.isNavigableNotification(notificationId)) {
         void this.openTaskCompletedTarget(notificationId);
       }
       void this.clearNotification(notificationId);
     });
 
     chrome.notifications.onButtonClicked.addListener((notificationId, buttonIndex) => {
-      if (buttonIndex === 0 && notificationId.startsWith('task_completed_')) {
+      if (buttonIndex === 0 && this.isNavigableNotification(notificationId)) {
         void this.openTaskCompletedTarget(notificationId);
       }
       void this.clearNotification(notificationId);

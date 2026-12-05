@@ -1,15 +1,19 @@
 import * as React from 'react';
 import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { STORAGE } from '@/config/constants';
+import type { CrawlingConfigUpdateState } from '@/types';
 import { Logger } from '@/utils/logger';
 import { changeLanguage } from '@/utils/i18n';
 import { ExtensionAPI } from '@/utils/extension-api';
+import { sanitizeCrawlingConfigUpdateState } from '@/utils/storage-validation';
 import { NavigationService } from './utils/navigation';
 import { useTask } from './hooks/useTask';
 import { usePageInfo } from './hooks/usePageInfo';
 import { useTheme } from '@/hooks/useTheme';
 import { useToast } from '@/hooks/useToast';
 import { Header } from './components/Header';
+import { ConfigUpdateBanner } from './components/ConfigUpdateBanner';
 import { PageStatus } from './components/PageStatus';
 import { ActionButtons } from './components/ActionButtons';
 import { SelectorTester } from './components/SelectorTester';
@@ -19,6 +23,9 @@ const Popup: React.FC = () => {
   const [version, setVersion] = useState('');
   const [aiModelName, setAIModelName] = useState('');
   const [developerMode, setDeveloperMode] = useState(false);
+  const [configUpdateState, setConfigUpdateState] = useState<CrawlingConfigUpdateState | null>(
+    null,
+  );
 
   const { pageInfo, pageStatus, loading, loadPageInfo, refreshPageStatus } = usePageInfo();
   // Initialize theme side-effect (applies dark/light class to document)
@@ -62,9 +69,28 @@ const Popup: React.FC = () => {
     }
   }, []);
 
+  const loadConfigUpdateState = useCallback(async () => {
+    if (typeof ExtensionAPI.getCrawlingConfigUpdateState !== 'function') {
+      return;
+    }
+    try {
+      const state = await ExtensionAPI.getCrawlingConfigUpdateState();
+      if (state) {
+        setConfigUpdateState(state);
+      }
+    } catch (error) {
+      Logger.debug('[Popup] Failed to load config update state', { error });
+    }
+  }, []);
+
   useEffect(() => {
     const init = async () => {
-      const [info] = await Promise.all([loadPageInfo(), loadVersion(), loadBootstrapSettings()]);
+      const [info] = await Promise.all([
+        loadPageInfo(),
+        loadVersion(),
+        loadBootstrapSettings(),
+        loadConfigUpdateState(),
+      ]);
       if (info?.url) {
         let tabId = info.tabId;
         if (tabId === undefined) {
@@ -75,7 +101,28 @@ const Popup: React.FC = () => {
       }
     };
     void init();
-  }, [loadPageInfo, loadVersion, loadBootstrapSettings, loadCurrentTask]);
+  }, [loadPageInfo, loadVersion, loadBootstrapSettings, loadConfigUpdateState, loadCurrentTask]);
+
+  useEffect(() => {
+    if (typeof chrome === 'undefined' || !chrome.storage?.onChanged) {
+      return;
+    }
+    const handleStorageChange = (
+      changes: Record<string, chrome.storage.StorageChange>,
+      areaName: string,
+    ) => {
+      if (areaName !== 'local' || !changes[STORAGE.CRAWLING_CONFIG_UPDATE_STATE_KEY]) {
+        return;
+      }
+      setConfigUpdateState(
+        sanitizeCrawlingConfigUpdateState(
+          changes[STORAGE.CRAWLING_CONFIG_UPDATE_STATE_KEY].newValue,
+        ),
+      );
+    };
+    chrome.storage.onChanged.addListener(handleStorageChange);
+    return () => chrome.storage.onChanged.removeListener(handleStorageChange);
+  }, []);
 
   const handleExtractComments = async () => {
     if (!pageInfo) return;
@@ -142,6 +189,19 @@ const Popup: React.FC = () => {
     NavigationService.openLogsPage();
   };
 
+  const handleReviewConfigUpdates = () => {
+    void NavigationService.openOptionsPage({ tab: 'crawling', action: 'sync' });
+  };
+
+  const handleDismissConfigUpdate = () => {
+    setConfigUpdateState((prev) => (prev ? { ...prev, hasUpdate: false } : prev));
+    if (typeof ExtensionAPI.dismissCrawlingConfigUpdate === 'function') {
+      void ExtensionAPI.dismissCrawlingConfigUpdate().catch((error) => {
+        Logger.debug('[Popup] Failed to dismiss config update', { error });
+      });
+    }
+  };
+
   if (loading) {
     return (
       <div
@@ -166,6 +226,13 @@ const Popup: React.FC = () => {
         onOpenSettings={handleOpenSettings}
         onOpenLogs={handleOpenLogs}
       />
+      {configUpdateState?.hasUpdate && configUpdateState.summary.totalChanges > 0 && (
+        <ConfigUpdateBanner
+          totalChanges={configUpdateState.summary.totalChanges}
+          onReview={handleReviewConfigUpdates}
+          onDismiss={handleDismissConfigUpdate}
+        />
+      )}
       <main>
         <PageStatus pageInfo={pageInfo} pageStatus={pageStatus} />
         <ActionButtons

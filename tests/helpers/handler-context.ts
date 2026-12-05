@@ -8,6 +8,10 @@ export function createMockHandlerContext(overrides: Partial<HandlerContext> = {}
     historyStore: {} as HandlerContext['historyStore'],
     encryptionService: {} as HandlerContext['encryptionService'],
     logStore: {} as HandlerContext['logStore'],
+    crawlingConfigUpdateService: {
+      syncAlarmSchedule: async () => undefined,
+      reconcileWithLocalConfigs: async () => undefined,
+    } as unknown as HandlerContext['crawlingConfigUpdateService'],
     sender: { tab: { id: 1 } },
     ...overrides,
   } as HandlerContext;

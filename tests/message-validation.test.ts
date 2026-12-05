@@ -165,3 +165,36 @@ describe('AI protocol message validation', () => {
     expect(validateMessagePayload(message)).toEqual(message);
   });
 });
+
+describe('crawling config update message validation', () => {
+  it('validates update state, check, and dismiss payloads', () => {
+    expect(validateMessagePayload({ type: 'GET_CRAWLING_CONFIG_UPDATE_STATE' })).toEqual({
+      type: 'GET_CRAWLING_CONFIG_UPDATE_STATE',
+    });
+    expect(
+      validateMessagePayload({
+        type: 'CHECK_CRAWLING_CONFIG_UPDATES',
+        payload: { force: true },
+      }),
+    ).toEqual({
+      type: 'CHECK_CRAWLING_CONFIG_UPDATES',
+      payload: { force: true },
+    });
+    expect(
+      validateMessagePayload({
+        type: 'DISMISS_CRAWLING_CONFIG_UPDATE',
+        payload: { dismissRemaining: true },
+      }),
+    ).toEqual({
+      type: 'DISMISS_CRAWLING_CONFIG_UPDATE',
+      payload: { dismissRemaining: true },
+    });
+
+    expect(() =>
+      validateMessagePayload({
+        type: 'CHECK_CRAWLING_CONFIG_UPDATES',
+        payload: { force: 'yes' },
+      } as unknown as Message),
+    ).toThrowError(/CHECK_CRAWLING_CONFIG_UPDATES/);
+  });
+});

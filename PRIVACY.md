@@ -1,6 +1,6 @@
 # Comments Insight Privacy Policy
 
-Last updated: November 10, 2026
+Last updated: December 5, 2026
 
 Comments Insight is a browser extension that extracts comments from webpages and, when requested by the user, sends selected page data to an AI API endpoint configured by the user. This policy describes the data handled by the extension and where it goes.
 
@@ -53,7 +53,7 @@ Remote AI endpoints must use HTTPS. Plain HTTP is accepted only for loopback dev
 
 ### Crawling-rule updates
 
-When the user explicitly synchronizes default crawling rules, the extension fetches a public JSON file from GitHub. GitHub receives ordinary request metadata such as the IP address and user agent; the request does not include the configured AI key, extracted comments, or stored reports.
+Periodic checks for updated default crawling rules are enabled by default (every 24 hours; configurable or toggleable in Options), and users can also trigger a manual check or sync at any time. Both automatic checks and manual syncs fetch a public JSON file from GitHub (`raw.githubusercontent.com`) without credentials. GitHub receives ordinary request metadata such as the IP address and user agent; the request does not include the configured AI key, extracted comments, or stored reports.
 
 ### Report display and exports
 
@@ -63,7 +63,7 @@ Markdown exports preserve the report as text and may contain URLs or raw HTML fr
 
 ## Sharing and sale
 
-The developer does not sell, rent, or use extension data for advertising, credit decisions, or unrelated profiling. The extension sends data only to the user-selected AI endpoint and, during an explicit crawling-rule sync, requests the public rules from GitHub as described above. Other handled data remains in browser storage on the user's device.
+The developer does not sell, rent, or use extension data for advertising, credit decisions, or unrelated profiling. The extension sends data only to the user-selected AI endpoint and, during scheduled or manual crawling-rule update checks, requests the public rules from GitHub as described above. Other handled data remains in browser storage on the user's device.
 
 ## User controls
 
@@ -71,6 +71,7 @@ Users can:
 
 - choose a local or remote AI endpoint and remove the API key at any time;
 - disable optional AI-generated visual reports;
+- disable or adjust automatic GitHub crawling-rule update checks in Options;
 - delete individual history items or clear history through the extension;
 - clear extension storage or uninstall the extension to remove locally stored data;
 - export settings without exporting the API key.
@@ -79,7 +80,8 @@ Users can:
 
 - `storage` and `unlimitedStorage` store settings, task state, logs, and extracted history.
 - `tabs`, `scripting`, and HTTP/HTTPS host access let the user run extraction on webpages on demand and allow the background service worker to inject and communicate with the content script.
-- `notifications` reports completion or failure of user-started background tasks.
+- `notifications` reports completion or failure of user-started background tasks and alerts when GitHub crawling-rule updates are available.
+- `alarms` schedules periodic background checks for public GitHub crawling-rule updates when enabled in Options.
 
 These permissions are used only for the extension's user-facing functionality.
 

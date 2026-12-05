@@ -196,8 +196,31 @@ export interface Settings {
   crawlingConfigs: CrawlingConfig[];
   crawlingConfigValidationByDomain?: Record<string, Record<string, FieldValidationStatus>>;
   disabledDefaultConfigDomains: string[];
+  autoCheckCrawlingConfigUpdates: boolean;
+  crawlingConfigUpdateCheckIntervalHours: number;
   domAnalysisConfig: DOMAnalysisConfig; // DOM analysis configuration for structure analysis
   developerMode: boolean;
+}
+
+export interface CrawlingConfigUpdateSummary {
+  addedDomains: string[];
+  updatedDomains: string[];
+  totalChanges: number;
+}
+
+export interface CrawlingConfigUpdateState {
+  lastCheckedAt?: number;
+  lastSucceededAt?: number;
+  lastError?: string;
+  etag?: string;
+  remoteFingerprint?: string;
+  pendingDiffFingerprint?: string;
+  dismissedDiffFingerprint?: string;
+  dismissedRemoteFingerprint?: string;
+  notifiedDiffFingerprint?: string;
+  hasUpdate: boolean;
+  summary: CrawlingConfigUpdateSummary;
+  remoteConfigs?: CrawlingConfig[];
 }
 
 export type SettingsPatch = Partial<Omit<Settings, 'aiModel' | 'domAnalysisConfig'>> & {

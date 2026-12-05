@@ -126,6 +126,7 @@ export const NOTIFICATION_KEYS = {
   EXTRACTION_COMPLETED: 'notification.extractionCompleted',
   ANALYSIS_COMPLETED: 'notification.analysisCompleted',
   CONFIG_GENERATION_COMPLETED: 'notification.configGenerationCompleted',
+  CRAWLING_CONFIG_UPDATE_AVAILABLE: 'notification.crawlingConfigUpdateAvailable',
   EXTRACTION_FAILED: 'notification.extractionFailed',
   ANALYSIS_FAILED: 'notification.analysisFailed',
   CONFIG_GENERATION_FAILED: 'notification.configGenerationFailed',

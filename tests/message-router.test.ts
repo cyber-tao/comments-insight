@@ -57,6 +57,15 @@ vi.mock('../src/background/handlers/settings', () => ({
   handleGetCrawlingConfig: vi.fn().mockResolvedValue({ config: null }),
   handleSaveCrawlingConfig: vi.fn().mockResolvedValue({ success: true }),
   handleUpdateFieldValidation: vi.fn().mockResolvedValue({ success: true }),
+  handleGetCrawlingConfigUpdateState: vi.fn().mockResolvedValue({
+    state: { hasUpdate: false, summary: { addedDomains: [], updatedDomains: [], totalChanges: 0 } },
+  }),
+  handleCheckCrawlingConfigUpdates: vi.fn().mockResolvedValue({
+    state: { hasUpdate: false, summary: { addedDomains: [], updatedDomains: [], totalChanges: 0 } },
+  }),
+  handleDismissCrawlingConfigUpdate: vi.fn().mockResolvedValue({
+    state: { hasUpdate: false, summary: { addedDomains: [], updatedDomains: [], totalChanges: 0 } },
+  }),
 }));
 
 vi.mock('../src/background/handlers/history', () => ({
@@ -114,6 +123,7 @@ const mockLogStore = {
 };
 const mockTokenStatsStore = {};
 const mockCrawlingConfigStore = {};
+const mockCrawlingConfigUpdateService = {};
 const mockNotificationService = {};
 
 const createRouter = (options?: ConstructorParameters<typeof MessageRouter>[1]): MessageRouter =>
@@ -137,6 +147,8 @@ const createRouter = (options?: ConstructorParameters<typeof MessageRouter>[1]):
         mockTokenStatsStore as unknown as import('../src/background/storage/TokenStatsStore').TokenStatsStore,
       crawlingConfigStore:
         mockCrawlingConfigStore as unknown as import('../src/background/storage/CrawlingConfigStore').CrawlingConfigStore,
+      crawlingConfigUpdateService:
+        mockCrawlingConfigUpdateService as unknown as import('../src/background/CrawlingConfigUpdateService').CrawlingConfigUpdateService,
       notificationService:
         mockNotificationService as unknown as import('../src/background/NotificationService').NotificationService,
     },
@@ -322,6 +334,24 @@ describe('MessageRouter', () => {
         code: ErrorCode.VALIDATION_ERROR,
       });
     });
+
+    it('routes crawling config update state messages for extension senders', async () => {
+      await expect(
+        router.handleMessage({ type: MESSAGES.GET_CRAWLING_CONFIG_UPDATE_STATE }, mockSender),
+      ).resolves.toMatchObject({ state: { hasUpdate: false } });
+      await expect(
+        router.handleMessage(
+          { type: MESSAGES.CHECK_CRAWLING_CONFIG_UPDATES, payload: { force: true } },
+          mockSender,
+        ),
+      ).resolves.toMatchObject({ state: { hasUpdate: false } });
+      await expect(
+        router.handleMessage(
+          { type: MESSAGES.DISMISS_CRAWLING_CONFIG_UPDATE, payload: { dismissRemaining: true } },
+          mockSender,
+        ),
+      ).resolves.toMatchObject({ state: { hasUpdate: false } });
+    });
   });
 
   describe('log transport', () => {
@@ -481,6 +511,15 @@ describe('MessageRouter', () => {
           { type: MESSAGES.CLEAR_LOGS, payload: { kind: 'all' } },
           contentSender,
         ),
+      ).rejects.toMatchObject({ code: ErrorCode.VALIDATION_ERROR });
+      await expect(
+        router.handleMessage({ type: MESSAGES.GET_CRAWLING_CONFIG_UPDATE_STATE }, contentSender),
+      ).rejects.toMatchObject({ code: ErrorCode.VALIDATION_ERROR });
+      await expect(
+        router.handleMessage({ type: MESSAGES.CHECK_CRAWLING_CONFIG_UPDATES }, contentSender),
+      ).rejects.toMatchObject({ code: ErrorCode.VALIDATION_ERROR });
+      await expect(
+        router.handleMessage({ type: MESSAGES.DISMISS_CRAWLING_CONFIG_UPDATE }, contentSender),
       ).rejects.toMatchObject({ code: ErrorCode.VALIDATION_ERROR });
 
       // Content script can still send allowed messages (PING, GET_SETTINGS, APPEND_SYSTEM_LOG)

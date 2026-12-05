@@ -90,6 +90,8 @@ export const ConfigImportDialog: React.FC<ConfigImportDialogProps> = ({
         return formatRule(config.videoTime);
       case 'postContent':
         return formatRule(config.postContent);
+      case 'postTime':
+        return formatRule(config.postTime);
       default:
         return '';
     }
@@ -131,6 +133,8 @@ export const ConfigImportDialog: React.FC<ConfigImportDialogProps> = ({
         return t('options.crawlingConfigs.fieldVideoTime');
       case 'postContent':
         return t('options.crawlingConfigs.fieldPostContent');
+      case 'postTime':
+        return t('options.crawlingConfigs.fieldPostTime');
       default:
         return field;
     }

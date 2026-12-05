@@ -6,6 +6,9 @@ import {
   handleCacheSelector,
   handleGetCrawlingConfig,
   handleSaveCrawlingConfig,
+  handleGetCrawlingConfigUpdateState,
+  handleCheckCrawlingConfigUpdates,
+  handleDismissCrawlingConfigUpdate,
 } from '../../src/background/handlers/settings';
 import { ExtensionError } from '../../src/utils/errors';
 import type { Message, Settings, CrawlingConfig } from '../../src/types';
@@ -27,10 +30,19 @@ describe('Settings Handlers', () => {
     clearVerifiedConfig: vi.fn(),
   };
 
+  const mockCrawlingConfigUpdateService = {
+    syncAlarmSchedule: vi.fn().mockResolvedValue(undefined),
+    reconcileWithLocalConfigs: vi.fn().mockResolvedValue(undefined),
+    getUpdateState: vi.fn(),
+    checkForUpdates: vi.fn(),
+    dismissCurrentUpdate: vi.fn(),
+  };
+
   const context = {
     settingsStore: mockSettingsStore,
     crawlingConfigStore: mockCrawlingConfigStore,
     aiService: mockAIService,
+    crawlingConfigUpdateService: mockCrawlingConfigUpdateService,
   } as unknown as import('../../src/background/handlers/types').HandlerContext;
 
   const mockSettings: Settings = {
@@ -54,6 +66,8 @@ describe('Settings Handlers', () => {
     selectorCache: [],
     crawlingConfigs: [],
     disabledDefaultConfigDomains: [],
+    autoCheckCrawlingConfigUpdates: true,
+    crawlingConfigUpdateCheckIntervalHours: 24,
     domAnalysisConfig: {
       initialDepth: 5,
       expandDepth: 3,
@@ -231,11 +245,33 @@ describe('Settings Handlers', () => {
       await expect(handleSaveSettings(message, context)).rejects.toThrow('storage unavailable');
       expect(mockAIService.clearVerifiedConfig).not.toHaveBeenCalled();
     });
+
+    it('syncs alarm schedule and reconciles updates when relevant settings change', async () => {
+      mockSettingsStore.saveSettings.mockResolvedValue(undefined);
+      mockSettingsStore.getSettings.mockResolvedValue(mockSettings);
+
+      await handleSaveSettings(
+        {
+          type: 'SAVE_SETTINGS',
+          payload: {
+            settings: {
+              autoCheckCrawlingConfigUpdates: false,
+              crawlingConfigs: [createCrawlingConfig()],
+            },
+          },
+        },
+        context,
+      );
+
+      expect(mockCrawlingConfigUpdateService.syncAlarmSchedule).toHaveBeenCalledWith(mockSettings);
+      expect(mockCrawlingConfigUpdateService.reconcileWithLocalConfigs).toHaveBeenCalledOnce();
+    });
   });
 
   describe('handleImportSettings', () => {
     it('should import settings successfully', async () => {
       mockSettingsStore.importSettings.mockResolvedValue(undefined);
+      mockSettingsStore.getSettings.mockResolvedValue(mockSettings);
 
       const message: Extract<Message, { type: 'IMPORT_SETTINGS' }> = {
         type: 'IMPORT_SETTINGS',
@@ -247,6 +283,7 @@ describe('Settings Handlers', () => {
       expect(result).toEqual({ success: true });
       expect(mockSettingsStore.importSettings).toHaveBeenCalledWith('{"maxComments":200}');
       expect(mockAIService.clearVerifiedConfig).toHaveBeenCalledOnce();
+      expect(mockCrawlingConfigUpdateService.syncAlarmSchedule).toHaveBeenCalledWith(mockSettings);
     });
 
     it('should throw error when import data is missing', async () => {
@@ -425,6 +462,7 @@ describe('Settings Handlers', () => {
 
       expect(result).toEqual({ success: true });
       expect(mockCrawlingConfigStore.saveCrawlingConfig).toHaveBeenCalledWith(config);
+      expect(mockCrawlingConfigUpdateService.reconcileWithLocalConfigs).toHaveBeenCalledOnce();
     });
 
     it('should throw error when config is missing', async () => {
@@ -461,6 +499,49 @@ describe('Settings Handlers', () => {
       await expect(handleSaveCrawlingConfig(message, context)).rejects.toThrow(
         'Valid config with domain is required',
       );
+    });
+  });
+
+  describe('crawling config update state handlers', () => {
+    it('delegates state read, manual update check, and dismissal to CrawlingConfigUpdateService', async () => {
+      const state = {
+        hasUpdate: true,
+        summary: { addedDomains: ['new.com'], updatedDomains: [], totalChanges: 1 },
+      };
+      mockCrawlingConfigUpdateService.getUpdateState.mockResolvedValueOnce(state);
+      mockCrawlingConfigUpdateService.checkForUpdates.mockResolvedValueOnce(state);
+      mockCrawlingConfigUpdateService.dismissCurrentUpdate.mockResolvedValueOnce({
+        ...state,
+        hasUpdate: false,
+      });
+
+      expect(
+        await handleGetCrawlingConfigUpdateState(
+          { type: 'GET_CRAWLING_CONFIG_UPDATE_STATE' },
+          context,
+        ),
+      ).toEqual({ state });
+
+      expect(
+        await handleCheckCrawlingConfigUpdates(
+          { type: 'CHECK_CRAWLING_CONFIG_UPDATES', payload: { force: true } },
+          context,
+        ),
+      ).toEqual({ state });
+      expect(mockCrawlingConfigUpdateService.checkForUpdates).toHaveBeenCalledWith({
+        trigger: 'manual',
+        force: true,
+      });
+
+      expect(
+        await handleDismissCrawlingConfigUpdate(
+          { type: 'DISMISS_CRAWLING_CONFIG_UPDATE', payload: { dismissRemaining: true } },
+          context,
+        ),
+      ).toEqual({ state: { ...state, hasUpdate: false } });
+      expect(mockCrawlingConfigUpdateService.dismissCurrentUpdate).toHaveBeenCalledWith({
+        dismissRemaining: true,
+      });
     });
   });
 });

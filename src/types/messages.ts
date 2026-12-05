@@ -41,7 +41,10 @@ export type SettingsMessage =
   | {
       type: 'UPDATE_FIELD_VALIDATION';
       payload: { domain: string; fieldValidation: Record<string, FieldValidationStatus> };
-    };
+    }
+  | { type: 'GET_CRAWLING_CONFIG_UPDATE_STATE'; payload?: never }
+  | { type: 'CHECK_CRAWLING_CONFIG_UPDATES'; payload?: { force?: boolean } }
+  | { type: 'DISMISS_CRAWLING_CONFIG_UPDATE'; payload?: { dismissRemaining?: boolean } };
 
 export type ExtractionMessage =
   | {

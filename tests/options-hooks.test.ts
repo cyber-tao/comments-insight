@@ -100,6 +100,8 @@ function createSettings(): Settings {
     ],
     crawlingConfigs: [],
     disabledDefaultConfigDomains: [],
+    autoCheckCrawlingConfigUpdates: true,
+    crawlingConfigUpdateCheckIntervalHours: 24,
     domAnalysisConfig: {
       initialDepth: 3,
       expandDepth: 2,

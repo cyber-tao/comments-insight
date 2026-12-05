@@ -5,6 +5,7 @@ import {
   getTaskManager,
   getNotificationService,
   getLogStore,
+  getCrawlingConfigUpdateService,
 } from './ServiceContainer';
 import { MessageRouter, isLogMessageType } from './MessageRouter';
 import { DataMigrator } from './storage/DataMigrator';
@@ -33,6 +34,7 @@ const initPromise = (async () => {
   const settings = await getSettingsStore().getSettings();
   await changeLanguage(settings.language);
   await getTaskManager().initialize();
+  await getCrawlingConfigUpdateService().initialize();
   Logger.info('[Background] Migration and TaskManager initialized');
 })();
 void initPromise.catch((error) => {
@@ -53,6 +55,14 @@ chrome.storage.onChanged.addListener((changes, areaName) => {
 });
 
 getNotificationService().setupNotificationHandlers();
+
+chrome.alarms?.onAlarm?.addListener((alarm) => {
+  void initPromise
+    .then(() => getCrawlingConfigUpdateService().handleAlarm(alarm))
+    .catch((error) => {
+      Logger.error('[Background] Failed to handle alarm', { alarm: alarm?.name, error });
+    });
+});
 
 const messageRouter = new MessageRouter(container.getAll(), { readyPromise: initPromise });
 

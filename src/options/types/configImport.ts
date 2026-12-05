@@ -19,7 +19,8 @@ export type MergeField =
   | 'repliesFieldLikes'
   | 'repliesExpandBtn'
   | 'videoTime'
-  | 'postContent';
+  | 'postContent'
+  | 'postTime';
 
 export interface ConflictItem {
   existing: CrawlingConfig;
@@ -46,4 +47,5 @@ export const MERGE_FIELDS: MergeField[] = [
   'repliesExpandBtn',
   'videoTime',
   'postContent',
+  'postTime',
 ];

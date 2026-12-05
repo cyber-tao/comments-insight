@@ -5,10 +5,20 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ConfigSettings } from '../src/options/components/ConfigSettings';
-import type { CrawlingConfig, Settings } from '../src/types';
+import type { CrawlingConfig, CrawlingConfigUpdateState, Settings } from '../src/types';
 
 const loggerMock = vi.hoisted(() => ({
   error: vi.fn(),
+}));
+
+const extensionApiMock = vi.hoisted(() => ({
+  getCrawlingConfigUpdateState: vi.fn(),
+  checkCrawlingConfigUpdates: vi.fn(),
+  dismissCrawlingConfigUpdate: vi.fn(),
+}));
+
+vi.mock('../src/utils/extension-api', () => ({
+  ExtensionAPI: extensionApiMock,
 }));
 
 vi.mock('../src/utils/logger', () => ({
@@ -124,6 +134,8 @@ function createSettings(configs: CrawlingConfig[] = []): Settings {
     selectorCache: [],
     crawlingConfigs: configs,
     disabledDefaultConfigDomains: [],
+    autoCheckCrawlingConfigUpdates: true,
+    crawlingConfigUpdateCheckIntervalHours: 24,
     domAnalysisConfig: {
       initialDepth: 5,
       expandDepth: 3,
@@ -140,6 +152,12 @@ describe('ConfigSettings', () => {
     vi.clearAllMocks();
     vi.stubGlobal('alert', vi.fn());
     vi.stubGlobal('fetch', vi.fn());
+    extensionApiMock.getCrawlingConfigUpdateState.mockResolvedValue(null);
+    extensionApiMock.checkCrawlingConfigUpdates.mockResolvedValue(null);
+    extensionApiMock.dismissCrawlingConfigUpdate.mockResolvedValue({
+      hasUpdate: false,
+      summary: { addedDomains: [], updatedDomains: [], totalChanges: 0 },
+    });
   });
 
   it('renders empty state and validates export selection', () => {
@@ -401,5 +419,84 @@ describe('ConfigSettings', () => {
         }),
       ],
     });
+  });
+
+  it('supports auto-check preferences, manual check now, update banner, and sync deep link', async () => {
+    const onSettingsChange = vi.fn();
+    const onUpdateStateChange = vi.fn();
+    const remoteConfig = createConfig({ id: 'remote-1', domain: 'remote.example.com' });
+    const pendingState: CrawlingConfigUpdateState = {
+      lastCheckedAt: 1700000000000,
+      hasUpdate: true,
+      summary: {
+        addedDomains: ['remote.example.com'],
+        updatedDomains: [],
+        totalChanges: 1,
+      },
+      remoteConfigs: [remoteConfig],
+    };
+
+    const { rerender } = render(
+      <ConfigSettings
+        settings={createSettings([createConfig()])}
+        onSettingsChange={onSettingsChange}
+        showToast={showToast}
+        confirm={vi.fn(async () => true)}
+        updateState={pendingState}
+        onUpdateStateChange={onUpdateStateChange}
+      />,
+    );
+
+    fireEvent.click(screen.getByLabelText('options.crawlingConfigs.autoCheckUpdates'));
+    expect(onSettingsChange).toHaveBeenCalledWith({ autoCheckCrawlingConfigUpdates: false });
+
+    fireEvent.change(screen.getByLabelText('options.crawlingConfigs.autoCheckInterval'), {
+      target: { value: '168' },
+    });
+    expect(onSettingsChange).toHaveBeenCalledWith({
+      crawlingConfigUpdateCheckIntervalHours: 168,
+    });
+
+    // Dismiss banner
+    expect(screen.getByText('options.crawlingConfigs.updateAvailableTitle')).toBeTruthy();
+    fireEvent.click(screen.getByText('options.crawlingConfigs.dismissUpdate'));
+    expect(extensionApiMock.dismissCrawlingConfigUpdate).toHaveBeenCalledOnce();
+    expect(onUpdateStateChange).toHaveBeenCalledWith(expect.objectContaining({ hasUpdate: false }));
+
+    // Check now finds updates and opens preview directly
+    extensionApiMock.checkCrawlingConfigUpdates.mockResolvedValueOnce(pendingState);
+    fireEvent.click(screen.getByText('options.crawlingConfigs.checkNow'));
+    await waitFor(() => {
+      expect(extensionApiMock.checkCrawlingConfigUpdates).toHaveBeenCalledWith(true);
+      expect(screen.getByText('remote.example.com')).toBeTruthy();
+    });
+
+    // Applying remote sync calls dismissCrawlingConfigUpdate({ dismissRemaining: true })
+    fireEvent.click(screen.getByText('options.crawlingConfigs.importApply'));
+    expect(extensionApiMock.dismissCrawlingConfigUpdate).toHaveBeenCalledWith({
+      dismissRemaining: true,
+    });
+
+    // initialAction="sync" strips URL action param and opens preview without extra confirmation
+    window.history.replaceState(null, '', '/?tab=crawling&action=sync');
+    try {
+      rerender(
+        <ConfigSettings
+          settings={createSettings([createConfig()])}
+          onSettingsChange={onSettingsChange}
+          showToast={showToast}
+          confirm={vi.fn(async () => true)}
+          initialAction="sync"
+          updateState={pendingState}
+          onUpdateStateChange={onUpdateStateChange}
+        />,
+      );
+      await waitFor(() => {
+        expect(screen.getByText('options.crawlingConfigs.syncPreviewTitle')).toBeTruthy();
+        expect(window.location.search).toBe('?tab=crawling');
+      });
+    } finally {
+      window.history.replaceState(null, '', '/');
+    }
   });
 });

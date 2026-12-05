@@ -7,6 +7,10 @@ const backgroundMocks = vi.hoisted(() => {
   const taskManager = { initialize: vi.fn() };
   const settingsStore = { getSettings: vi.fn() };
   const notificationService = { setupNotificationHandlers: vi.fn() };
+  const crawlingConfigUpdateService = {
+    initialize: vi.fn(),
+    handleAlarm: vi.fn(),
+  };
   const logStore = { saveSystemLog: vi.fn() };
 
   return {
@@ -14,6 +18,7 @@ const backgroundMocks = vi.hoisted(() => {
     taskManager,
     settingsStore,
     notificationService,
+    crawlingConfigUpdateService,
     logStore,
     getLogStore: vi.fn(),
     setStorageWriter: vi.fn(),
@@ -22,6 +27,7 @@ const backgroundMocks = vi.hoisted(() => {
     getTaskManager: vi.fn(),
     getSettingsStore: vi.fn(),
     getNotificationService: vi.fn(),
+    getCrawlingConfigUpdateService: vi.fn(),
     migrate: vi.fn(),
     messageRouterConstructor: vi.fn(),
     handlePortMessage: vi.fn(),
@@ -43,6 +49,7 @@ vi.mock('../src/background/ServiceContainer', () => ({
   getTaskManager: backgroundMocks.getTaskManager,
   getSettingsStore: backgroundMocks.getSettingsStore,
   getNotificationService: backgroundMocks.getNotificationService,
+  getCrawlingConfigUpdateService: backgroundMocks.getCrawlingConfigUpdateService,
   getLogStore: backgroundMocks.getLogStore,
 }));
 
@@ -92,6 +99,7 @@ type StorageChangeListener = (
   areaName: string,
 ) => void;
 type InstalledListener = () => void;
+type AlarmListener = (alarm: chrome.alarms.Alarm) => void;
 type ConnectListener = (port: chrome.runtime.Port) => void;
 type RuntimeMessageListener = (
   message: unknown,
@@ -104,12 +112,14 @@ const chromeMocks = {
   remove: vi.fn<(key: string) => Promise<void>>(),
   storageAddListener: vi.fn<(listener: StorageChangeListener) => void>(),
   installedAddListener: vi.fn<(listener: InstalledListener) => void>(),
+  alarmAddListener: vi.fn<(listener: AlarmListener) => void>(),
   connectAddListener: vi.fn<(listener: ConnectListener) => void>(),
   messageAddListener: vi.fn<(listener: RuntimeMessageListener) => void>(),
 };
 
 let storageChangeListener: StorageChangeListener | undefined;
 let installedListener: InstalledListener | undefined;
+let alarmListener: AlarmListener | undefined;
 let connectListener: ConnectListener | undefined;
 let runtimeMessageListener: RuntimeMessageListener | undefined;
 
@@ -148,10 +158,15 @@ describe('background entry wiring', () => {
     backgroundMocks.getTaskManager.mockReturnValue(backgroundMocks.taskManager);
     backgroundMocks.getSettingsStore.mockReturnValue(backgroundMocks.settingsStore);
     backgroundMocks.getNotificationService.mockReturnValue(backgroundMocks.notificationService);
+    backgroundMocks.getCrawlingConfigUpdateService.mockReturnValue(
+      backgroundMocks.crawlingConfigUpdateService,
+    );
     backgroundMocks.getLogStore.mockReturnValue(backgroundMocks.logStore);
     backgroundMocks.logStore.saveSystemLog.mockResolvedValue(undefined);
     backgroundMocks.migrate.mockResolvedValue(undefined);
     backgroundMocks.taskManager.initialize.mockResolvedValue(undefined);
+    backgroundMocks.crawlingConfigUpdateService.initialize.mockResolvedValue(undefined);
+    backgroundMocks.crawlingConfigUpdateService.handleAlarm.mockResolvedValue(undefined);
     backgroundMocks.settingsStore.getSettings.mockResolvedValue({ language: 'en-US' });
     backgroundMocks.changeLanguage.mockResolvedValue(undefined);
     backgroundMocks.handlePortMessage.mockResolvedValue(undefined);
@@ -160,6 +175,7 @@ describe('background entry wiring', () => {
 
     storageChangeListener = undefined;
     installedListener = undefined;
+    alarmListener = undefined;
     connectListener = undefined;
     runtimeMessageListener = undefined;
 
@@ -169,6 +185,9 @@ describe('background entry wiring', () => {
     });
     chromeMocks.installedAddListener.mockImplementation((listener) => {
       installedListener = listener;
+    });
+    chromeMocks.alarmAddListener.mockImplementation((listener) => {
+      alarmListener = listener;
     });
     chromeMocks.connectAddListener.mockImplementation((listener) => {
       connectListener = listener;
@@ -181,6 +200,9 @@ describe('background entry wiring', () => {
       storage: {
         local: { remove: chromeMocks.remove },
         onChanged: { addListener: chromeMocks.storageAddListener },
+      },
+      alarms: {
+        onAlarm: { addListener: chromeMocks.alarmAddListener },
       },
       runtime: {
         onInstalled: { addListener: chromeMocks.installedAddListener },
@@ -433,5 +455,17 @@ describe('background entry wiring', () => {
 
     expect(backgroundMocks.changeLanguage).toHaveBeenCalledOnce();
     expect(backgroundMocks.changeLanguage).toHaveBeenCalledWith('fr');
+  });
+
+  it('initializes crawling config update service on startup and forwards alarms after init', async () => {
+    await importInitializedBackground();
+
+    expect(backgroundMocks.crawlingConfigUpdateService.initialize).toHaveBeenCalledOnce();
+    const alarm = { name: 'crawling_config_update_check', scheduledTime: Date.now() };
+    getListener(alarmListener)(alarm as chrome.alarms.Alarm);
+
+    await vi.waitFor(() => {
+      expect(backgroundMocks.crawlingConfigUpdateService.handleAlarm).toHaveBeenCalledWith(alarm);
+    });
   });
 });

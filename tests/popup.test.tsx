@@ -11,6 +11,8 @@ import type { Comment } from '../src/types';
 const extensionApiMock = vi.hoisted(() => ({
   getHistoryItem: vi.fn(),
   getSettings: vi.fn(),
+  getCrawlingConfigUpdateState: vi.fn(),
+  dismissCrawlingConfigUpdate: vi.fn(),
 }));
 
 const i18nMock = vi.hoisted(() => ({
@@ -203,6 +205,14 @@ describe('Popup', () => {
       id: 'history-1',
       comments: createComments(),
     });
+    extensionApiMock.getCrawlingConfigUpdateState.mockResolvedValue({
+      hasUpdate: false,
+      summary: { addedDomains: [], updatedDomains: [], totalChanges: 0 },
+    });
+    extensionApiMock.dismissCrawlingConfigUpdate.mockResolvedValue({
+      hasUpdate: false,
+      summary: { addedDomains: [], updatedDomains: [], totalChanges: 0 },
+    });
   });
 
   it('shows loading state when page info is still loading', async () => {
@@ -318,5 +328,29 @@ describe('Popup', () => {
     taskHook[method].mockRejectedValueOnce(new Error('Startup failed'));
     fireEvent.click(screen.getByText(button));
     await waitFor(() => expect(screen.getByRole('alert').textContent).toContain(key));
+  });
+
+  it('displays crawling config update banner, navigates to sync preview, and dismisses', async () => {
+    extensionApiMock.getCrawlingConfigUpdateState.mockResolvedValueOnce({
+      hasUpdate: true,
+      summary: { addedDomains: ['bilibili.com'], updatedDomains: ['youtube.com'], totalChanges: 2 },
+    });
+
+    render(<Popup />);
+
+    await waitFor(() => {
+      expect(screen.getByText('popup.configUpdateAvailable')).toBeTruthy();
+    });
+
+    fireEvent.click(screen.getByText('popup.reviewConfigUpdates'));
+    expect(chrome.tabs.create).toHaveBeenCalledWith({
+      url: `chrome-extension://${PATHS.OPTIONS_PAGE}?tab=crawling&action=sync`,
+    });
+
+    fireEvent.click(screen.getByLabelText('popup.dismissConfigUpdate'));
+    expect(extensionApiMock.dismissCrawlingConfigUpdate).toHaveBeenCalledOnce();
+    await waitFor(() => {
+      expect(screen.queryByText('popup.configUpdateAvailable')).toBeNull();
+    });
   });
 });

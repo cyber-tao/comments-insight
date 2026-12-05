@@ -8,6 +8,7 @@ import {
 } from '@/types';
 import {
   AI,
+  CRAWLING_CONFIG_UPDATE,
   LANGUAGES,
   THEME,
   RETRY,
@@ -65,6 +66,8 @@ export const DEFAULT_SETTINGS: Settings = {
   })) as CrawlingConfig[],
   disabledDefaultConfigDomains: [],
   crawlingConfigValidationByDomain: {},
+  autoCheckCrawlingConfigUpdates: CRAWLING_CONFIG_UPDATE.DEFAULT_ENABLED,
+  crawlingConfigUpdateCheckIntervalHours: CRAWLING_CONFIG_UPDATE.DEFAULT_INTERVAL_HOURS,
   domAnalysisConfig: DOM_ANALYSIS_DEFAULTS,
   developerMode: false,
 };
@@ -268,6 +271,17 @@ export class SettingsStore {
       typeof stored.developerMode === 'boolean'
         ? stored.developerMode
         : DEFAULT_SETTINGS.developerMode;
+    merged.autoCheckCrawlingConfigUpdates =
+      typeof stored.autoCheckCrawlingConfigUpdates === 'boolean'
+        ? stored.autoCheckCrawlingConfigUpdates
+        : DEFAULT_SETTINGS.autoCheckCrawlingConfigUpdates;
+    merged.crawlingConfigUpdateCheckIntervalHours =
+      typeof stored.crawlingConfigUpdateCheckIntervalHours === 'number' &&
+      Number.isInteger(stored.crawlingConfigUpdateCheckIntervalHours) &&
+      stored.crawlingConfigUpdateCheckIntervalHours >= CRAWLING_CONFIG_UPDATE.MIN_INTERVAL_HOURS &&
+      stored.crawlingConfigUpdateCheckIntervalHours <= CRAWLING_CONFIG_UPDATE.MAX_INTERVAL_HOURS
+        ? stored.crawlingConfigUpdateCheckIntervalHours
+        : DEFAULT_SETTINGS.crawlingConfigUpdateCheckIntervalHours;
 
     if (
       !stored.domAnalysisConfig ||

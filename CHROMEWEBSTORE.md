@@ -1,6 +1,6 @@
 # Chrome Web Store Listing — Comments Insight
 
-> Last Updated: 2026-12-03
+> Last Updated: 2026-12-05
 
 ## Store Listing
 
@@ -327,7 +327,8 @@ English
 | `unlimitedStorage`          | permissions      | Stores user-extracted comment trees, analysis markdown, and generated HTML reports in local IndexedDB without hitting small extension storage limits on large threads.                                                                                                                                                                                       |
 | `tabs`                      | permissions      | Reads the active tab's URL and title when the popup opens, monitors tab navigation or closure to abort stale extraction tasks safely, and opens Options, History, and Logs pages (including notification deep links).                                                                                                                                        |
 | `scripting`                 | permissions      | Programmatically injects the self-contained extraction script on demand into the target tab only when the user explicitly starts comment extraction, AI rule generation, or selector testing. No static content script runs passively on pages.                                                                                                              |
-| `notifications`             | permissions      | Displays desktop notifications when user-initiated background extraction, rule generation, or AI analysis tasks complete or fail, allowing one-click navigation to the saved result.                                                                                                                                                                         |
+| `notifications`             | permissions      | Displays desktop notifications when user-initiated background extraction, rule generation, or AI analysis tasks complete or fail (and when public GitHub crawling-rule updates are detected), allowing one-click navigation to the result or update preview.                                                                                                 |
+| `alarms`                    | permissions      | Schedules periodic background checks for public crawling-rule updates from GitHub (`default_rules.json`) when automatic checks are enabled in Options (enabled by default every 24 hours, configurable/toggleable by the user).                                                                                                                              |
 | `http://*/*`, `https://*/*` | host_permissions | Required for two core user-requested capabilities: (1) on-demand comment extraction and AI rule discovery on arbitrary websites chosen by the user, and (2) sending AI requests directly from the extension to the user's configured AI provider endpoint (remote endpoints enforce HTTPS; plain HTTP is permitted only for loopback development endpoints). |
 
 ## Privacy & Data Use
@@ -348,7 +349,7 @@ English
 | User activity                | No developer telemetry; local task/token usage counters only      | No                                                                    | Displaying local token usage statistics                  | No                                    |
 | Website content              | Yes (post text, comments, replies, simplified DOM on user action) | Only when the user invokes AI rule discovery, extraction, or analysis | Comment extraction, rule discovery, and AI summarization | Only to the user-selected AI endpoint |
 
-Note: Manual crawling-rule sync fetches public rules from GitHub (`raw.githubusercontent.com`) without attaching AI credentials, extracted comments, or stored reports.
+Note: Periodic (enabled by default every 24 hours, toggleable in Options) and manual crawling-rule checks fetch public rules from GitHub (`raw.githubusercontent.com`) without attaching AI credentials, extracted comments, or stored reports.
 
 ### Data Use Certification
 

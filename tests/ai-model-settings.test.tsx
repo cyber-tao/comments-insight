@@ -48,6 +48,8 @@ function createSettings(overrides: Partial<Settings> = {}): Settings {
     selectorCache: [],
     crawlingConfigs: [],
     disabledDefaultConfigDomains: [],
+    autoCheckCrawlingConfigUpdates: true,
+    crawlingConfigUpdateCheckIntervalHours: 24,
     domAnalysisConfig: {
       initialDepth: 3,
       expandDepth: 2,

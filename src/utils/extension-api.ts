@@ -2,6 +2,7 @@ import { MESSAGES, TEXT, AI, TIMEOUT } from '@/config/constants';
 import type {
   AIProtocol,
   Comment,
+  CrawlingConfigUpdateState,
   HistoryItem,
   Message,
   Settings,
@@ -65,6 +66,10 @@ interface EnsureContentScriptResponse {
 
 interface GetCrawlingConfigResponse {
   config?: unknown;
+}
+
+interface CrawlingConfigUpdateStateResponse {
+  state?: CrawlingConfigUpdateState;
 }
 
 interface GetAvailableModelsResponse {
@@ -270,6 +275,31 @@ export const ExtensionAPI = {
       payload: { domain },
     });
     return response?.config ?? null;
+  },
+
+  async getCrawlingConfigUpdateState(): Promise<CrawlingConfigUpdateState | null> {
+    const response = await sendMessageOrThrow<CrawlingConfigUpdateStateResponse>({
+      type: MESSAGES.GET_CRAWLING_CONFIG_UPDATE_STATE,
+    });
+    return response?.state ?? null;
+  },
+
+  async checkCrawlingConfigUpdates(force = false): Promise<CrawlingConfigUpdateState | null> {
+    const response = await sendMessageOrThrow<CrawlingConfigUpdateStateResponse>({
+      type: MESSAGES.CHECK_CRAWLING_CONFIG_UPDATES,
+      payload: { force },
+    });
+    return response?.state ?? null;
+  },
+
+  async dismissCrawlingConfigUpdate(options?: {
+    dismissRemaining?: boolean;
+  }): Promise<CrawlingConfigUpdateState | null> {
+    const response = await sendMessageOrThrow<CrawlingConfigUpdateStateResponse>({
+      type: MESSAGES.DISMISS_CRAWLING_CONFIG_UPDATE,
+      ...(options ? { payload: options } : {}),
+    });
+    return response?.state ?? null;
   },
 
   async deleteHistory(id: string): Promise<SuccessResponse> {

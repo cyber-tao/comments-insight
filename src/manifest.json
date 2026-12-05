@@ -22,7 +22,7 @@
     "service_worker": "src/background/index.ts",
     "type": "module"
   },
-  "permissions": ["storage", "unlimitedStorage", "notifications", "scripting", "tabs"],
+  "permissions": ["storage", "unlimitedStorage", "notifications", "scripting", "tabs", "alarms"],
   "host_permissions": ["http://*/*", "https://*/*"],
   "options_page": "src/options/index.html",
   "content_security_policy": {

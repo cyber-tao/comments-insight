@@ -1,4 +1,4 @@
-import { Message, CrawlingConfig } from '@/types';
+import { Message, CrawlingConfig, CrawlingConfigUpdateState } from '@/types';
 import { HandlerContext, SettingsResponse, SuccessResponse } from './types';
 import { Logger } from '@/utils/logger';
 import { ExtensionError, ErrorCode } from '@/utils/errors';
@@ -51,6 +51,16 @@ export async function handleSaveSettings(
     message.payload.expectedAiProtocol,
   );
   context.aiService.clearVerifiedConfig();
+  if (
+    userSettings.autoCheckCrawlingConfigUpdates !== undefined ||
+    userSettings.crawlingConfigUpdateCheckIntervalHours !== undefined
+  ) {
+    const latestSettings = await context.settingsStore.getSettings();
+    await context.crawlingConfigUpdateService?.syncAlarmSchedule(latestSettings);
+  }
+  if (userSettings.crawlingConfigs !== undefined) {
+    await context.crawlingConfigUpdateService?.reconcileWithLocalConfigs();
+  }
   return { success: true };
 }
 
@@ -66,6 +76,8 @@ export async function handleImportSettings(
 
   await context.settingsStore.importSettings(data);
   context.aiService.clearVerifiedConfig();
+  const latestSettings = await context.settingsStore.getSettings();
+  await context.crawlingConfigUpdateService?.syncAlarmSchedule(latestSettings);
   return { success: true };
 }
 
@@ -104,6 +116,7 @@ export async function handleSaveCrawlingConfig(
     throw new ExtensionError(ErrorCode.VALIDATION_ERROR, 'Valid config with domain is required');
   }
   await context.crawlingConfigStore.saveCrawlingConfig(config);
+  await context.crawlingConfigUpdateService?.reconcileWithLocalConfigs();
   return { success: true };
 }
 
@@ -120,4 +133,33 @@ export async function handleUpdateFieldValidation(
   await context.settingsStore.updateFieldValidation(domain, fieldValidation);
 
   return { success: true };
+}
+
+export async function handleGetCrawlingConfigUpdateState(
+  _message: Extract<Message, { type: 'GET_CRAWLING_CONFIG_UPDATE_STATE' }>,
+  context: HandlerContext,
+): Promise<{ state: CrawlingConfigUpdateState }> {
+  const state = await context.crawlingConfigUpdateService.getUpdateState();
+  return { state };
+}
+
+export async function handleCheckCrawlingConfigUpdates(
+  message: Extract<Message, { type: 'CHECK_CRAWLING_CONFIG_UPDATES' }>,
+  context: HandlerContext,
+): Promise<{ state: CrawlingConfigUpdateState }> {
+  const state = await context.crawlingConfigUpdateService.checkForUpdates({
+    trigger: 'manual',
+    force: message.payload?.force === true,
+  });
+  return { state };
+}
+
+export async function handleDismissCrawlingConfigUpdate(
+  message: Extract<Message, { type: 'DISMISS_CRAWLING_CONFIG_UPDATE' }>,
+  context: HandlerContext,
+): Promise<{ state: CrawlingConfigUpdateState }> {
+  const state = await context.crawlingConfigUpdateService.dismissCurrentUpdate({
+    dismissRemaining: message.payload?.dismissRemaining === true,
+  });
+  return { state };
 }

@@ -10,6 +10,7 @@ import type { EncryptionService } from '../src/background/storage/EncryptionServ
 import type { AIConfig, CrawlingConfig, HistoryItem, Settings } from '../src/types';
 import { AI, ANALYSIS_FORMAT, APP_DATA_VERSION, SECURITY, STORAGE } from '../src/config/constants';
 import {
+  sanitizeCrawlingConfigUpdateState,
   sanitizePersistedTaskState,
   sanitizeStoredSettings,
   sanitizeTokenStats,
@@ -1361,5 +1362,50 @@ describe('SettingsStore decryption resilience', () => {
     );
     expect(encryption.encrypt).toHaveBeenCalledWith('enc:user-literal-key');
     expect((storage.read() as Settings).aiModel.apiKey).toBe('enc:enc:user-literal-key');
+  });
+
+  it('defaults and validates crawling config update check preferences and update state', async () => {
+    const storage = useInMemorySettingsStorage({ maxComments: 120 });
+    const store = new SettingsStore(createEncryptionServiceMock());
+
+    const loaded = await store.getSettings();
+    expect(loaded.autoCheckCrawlingConfigUpdates).toBe(true);
+    expect(loaded.crawlingConfigUpdateCheckIntervalHours).toBe(24);
+
+    await store.saveSettings({
+      autoCheckCrawlingConfigUpdates: false,
+      crawlingConfigUpdateCheckIntervalHours: 168,
+    });
+    expect((storage.read() as Settings).autoCheckCrawlingConfigUpdates).toBe(false);
+    expect((storage.read() as Settings).crawlingConfigUpdateCheckIntervalHours).toBe(168);
+
+    const exported = await store.exportSettings();
+    const importTarget = useInMemorySettingsStorage({});
+    const importStore = new SettingsStore(createEncryptionServiceMock());
+    await importStore.importSettings(exported);
+    expect((importTarget.read() as Settings).autoCheckCrawlingConfigUpdates).toBe(false);
+    expect((importTarget.read() as Settings).crawlingConfigUpdateCheckIntervalHours).toBe(168);
+
+    expect(sanitizeCrawlingConfigUpdateState(null)).toEqual({
+      hasUpdate: false,
+      summary: { addedDomains: [], updatedDomains: [], totalChanges: 0 },
+    });
+    expect(
+      sanitizeCrawlingConfigUpdateState({
+        hasUpdate: true,
+        lastCheckedAt: 100,
+        etag: '"abc"',
+        dismissedRemoteFingerprint: 'fp-remote',
+        summary: { addedDomains: [' Bilibili.com '], updatedDomains: ['', 42], totalChanges: 99 },
+        remoteConfigs: [{ invalid: true }, DEFAULT_SETTINGS.crawlingConfigs[0]],
+      }),
+    ).toEqual({
+      hasUpdate: true,
+      lastCheckedAt: 100,
+      etag: '"abc"',
+      dismissedRemoteFingerprint: 'fp-remote',
+      summary: { addedDomains: ['bilibili.com'], updatedDomains: [], totalChanges: 1 },
+      remoteConfigs: [DEFAULT_SETTINGS.crawlingConfigs[0]],
+    });
   });
 });

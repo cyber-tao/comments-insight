@@ -5,6 +5,7 @@ import type {
   AnalysisResultSummary,
   Comment,
   CrawlingConfig,
+  CrawlingConfigUpdateState,
   DOMAnalysisConfig,
   HistoryItem,
   SelectorCache,
@@ -12,7 +13,14 @@ import type {
   Task,
 } from '@/types';
 import { Logger } from '@/utils/logger';
-import { AI, ANALYSIS_FORMAT, RETRY, TIMEOUT, UI_LIMITS } from '@/config/constants';
+import {
+  AI,
+  ANALYSIS_FORMAT,
+  CRAWLING_CONFIG_UPDATE,
+  RETRY,
+  TIMEOUT,
+  UI_LIMITS,
+} from '@/config/constants';
 import { countComments } from '@/utils/comment-tree';
 
 // MV3 extension pages prohibit eval: prevent Zod's object JIT from probing it.
@@ -239,6 +247,11 @@ export const settingsPatchSchema = z
     crawlingConfigs: z.array(crawlingConfigSchema).optional(),
     crawlingConfigValidationByDomain: crawlingValidationSchema.optional(),
     disabledDefaultConfigDomains: normalizedDomainListSchema.optional(),
+    autoCheckCrawlingConfigUpdates: z.boolean().optional(),
+    crawlingConfigUpdateCheckIntervalHours: positiveIntegerSchema
+      .min(CRAWLING_CONFIG_UPDATE.MIN_INTERVAL_HOURS)
+      .max(CRAWLING_CONFIG_UPDATE.MAX_INTERVAL_HOURS)
+      .optional(),
     domAnalysisConfig: domAnalysisConfigSchema.partial().optional(),
     developerMode: z.boolean().optional(),
   })
@@ -427,6 +440,18 @@ export function sanitizeStoredSettings(value: unknown): Partial<Settings> {
     ? disabledDefaultConfigDomains.data
     : [];
 
+  if (typeof raw.autoCheckCrawlingConfigUpdates === 'boolean') {
+    sanitized.autoCheckCrawlingConfigUpdates = raw.autoCheckCrawlingConfigUpdates;
+  }
+
+  const checkInterval = positiveIntegerSchema
+    .min(CRAWLING_CONFIG_UPDATE.MIN_INTERVAL_HOURS)
+    .max(CRAWLING_CONFIG_UPDATE.MAX_INTERVAL_HOURS)
+    .safeParse(raw.crawlingConfigUpdateCheckIntervalHours);
+  if (checkInterval.success) {
+    sanitized.crawlingConfigUpdateCheckIntervalHours = checkInterval.data;
+  }
+
   const aiModel = aiConfigSchema.partial().safeParse(raw.aiModel);
   if (aiModel.success) {
     sanitized.aiModel = aiModel.data as AIConfig;
@@ -532,4 +557,77 @@ export function sanitizeTokenStats(value: unknown): {
 } {
   const result = tokenStatsSchema.safeParse(value);
   return result.success ? result.data : { today: 0, total: 0, lastReset: 0 };
+}
+
+export function createEmptyCrawlingConfigUpdateState(): CrawlingConfigUpdateState {
+  return {
+    hasUpdate: false,
+    summary: {
+      addedDomains: [],
+      updatedDomains: [],
+      totalChanges: 0,
+    },
+  };
+}
+
+export function sanitizeCrawlingConfigUpdateState(value: unknown): CrawlingConfigUpdateState {
+  if (!isPlainObject(value)) {
+    return createEmptyCrawlingConfigUpdateState();
+  }
+
+  const raw = value as Record<string, unknown>;
+  const rawSummary = isPlainObject(raw.summary) ? (raw.summary as Record<string, unknown>) : {};
+  const addedDomains = normalizedDomainListSchema.safeParse(rawSummary.addedDomains);
+  const updatedDomains = normalizedDomainListSchema.safeParse(rawSummary.updatedDomains);
+  const added = addedDomains.success ? addedDomains.data : [];
+  const updated = updatedDomains.success ? updatedDomains.data : [];
+  const totalChanges = added.length + updated.length;
+
+  const state: CrawlingConfigUpdateState = {
+    hasUpdate: raw.hasUpdate === true && totalChanges > 0,
+    summary: {
+      addedDomains: added,
+      updatedDomains: updated,
+      totalChanges,
+    },
+  };
+
+  if (typeof raw.lastCheckedAt === 'number' && Number.isFinite(raw.lastCheckedAt)) {
+    state.lastCheckedAt = raw.lastCheckedAt;
+  }
+  if (typeof raw.lastSucceededAt === 'number' && Number.isFinite(raw.lastSucceededAt)) {
+    state.lastSucceededAt = raw.lastSucceededAt;
+  }
+  if (typeof raw.lastError === 'string' && raw.lastError.trim().length > 0) {
+    state.lastError = raw.lastError;
+  }
+  if (typeof raw.etag === 'string' && raw.etag.trim().length > 0) {
+    state.etag = raw.etag;
+  }
+  if (typeof raw.remoteFingerprint === 'string' && raw.remoteFingerprint.length > 0) {
+    state.remoteFingerprint = raw.remoteFingerprint;
+  }
+  if (typeof raw.pendingDiffFingerprint === 'string' && raw.pendingDiffFingerprint.length > 0) {
+    state.pendingDiffFingerprint = raw.pendingDiffFingerprint;
+  }
+  if (typeof raw.dismissedDiffFingerprint === 'string' && raw.dismissedDiffFingerprint.length > 0) {
+    state.dismissedDiffFingerprint = raw.dismissedDiffFingerprint;
+  }
+  if (
+    typeof raw.dismissedRemoteFingerprint === 'string' &&
+    raw.dismissedRemoteFingerprint.length > 0
+  ) {
+    state.dismissedRemoteFingerprint = raw.dismissedRemoteFingerprint;
+  }
+  if (typeof raw.notifiedDiffFingerprint === 'string' && raw.notifiedDiffFingerprint.length > 0) {
+    state.notifiedDiffFingerprint = raw.notifiedDiffFingerprint;
+  }
+  if (Array.isArray(raw.remoteConfigs)) {
+    state.remoteConfigs = filterValidItems(
+      raw.remoteConfigs,
+      crawlingConfigSchema,
+    ) as CrawlingConfig[];
+  }
+
+  return state;
 }

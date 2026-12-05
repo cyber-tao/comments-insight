@@ -1,6 +1,10 @@
 import * as React from 'react';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { CRAWLING_CONFIG_UPDATE, STORAGE } from '@/config/constants';
+import type { CrawlingConfigUpdateState } from '@/types';
+import { ExtensionAPI } from '@/utils/extension-api';
+import { sanitizeCrawlingConfigUpdateState } from '@/utils/storage-validation';
 import { useSettings } from './hooks/useSettings';
 import { BasicSettings } from './components/BasicSettings';
 import { AIModelSettings } from './components/AIModelSettings';
@@ -12,17 +16,18 @@ import { BrandIcon, DownloadIcon, GlobeIcon, SettingsIcon, UploadIcon } from '@/
 
 type Tab = 'extension' | 'crawling';
 
-function getInitialOptionsRoute(): { tab: Tab; domain: string | null } {
+function getInitialOptionsRoute(): { tab: Tab; domain: string | null; action: 'sync' | null } {
   if (typeof window === 'undefined') {
-    return { tab: 'extension', domain: null };
+    return { tab: 'extension', domain: null, action: null };
   }
   const params = new URLSearchParams(window.location.search);
   const rawTab = params.get('tab');
   const rawDomain = params.get('domain')?.trim() || null;
-  if (rawTab === 'crawling' || (rawDomain && rawTab !== 'extension')) {
-    return { tab: 'crawling', domain: rawDomain };
+  const rawAction = params.get('action')?.trim() === 'sync' ? 'sync' : null;
+  if (rawTab === 'crawling' || ((rawDomain || rawAction === 'sync') && rawTab !== 'extension')) {
+    return { tab: 'crawling', domain: rawDomain, action: rawAction };
   }
-  return { tab: 'extension', domain: rawDomain };
+  return { tab: 'extension', domain: rawDomain, action: rawAction };
 }
 
 const Options: React.FC = () => {
@@ -43,8 +48,49 @@ const Options: React.FC = () => {
   } = useSettings();
   const initialRoute = useMemo(() => getInitialOptionsRoute(), []);
   const [activeTab, setActiveTab] = useState<Tab>(initialRoute.tab);
+  const [configUpdateState, setConfigUpdateState] = useState<CrawlingConfigUpdateState | null>(
+    null,
+  );
   const { setTheme } = useTheme();
   const { confirm, ConfirmHost } = useConfirm();
+
+  useEffect(() => {
+    let cancelled = false;
+    if (typeof ExtensionAPI.getCrawlingConfigUpdateState === 'function') {
+      void ExtensionAPI.getCrawlingConfigUpdateState()
+        .then((state) => {
+          if (!cancelled && state) {
+            setConfigUpdateState(state);
+          }
+        })
+        .catch(() => undefined);
+    }
+
+    if (typeof chrome === 'undefined' || !chrome.storage?.onChanged) {
+      return () => {
+        cancelled = true;
+      };
+    }
+
+    const handleStorageChange = (
+      changes: Record<string, chrome.storage.StorageChange>,
+      areaName: string,
+    ) => {
+      if (areaName !== 'local' || !changes[STORAGE.CRAWLING_CONFIG_UPDATE_STATE_KEY]) {
+        return;
+      }
+      setConfigUpdateState(
+        sanitizeCrawlingConfigUpdateState(
+          changes[STORAGE.CRAWLING_CONFIG_UPDATE_STATE_KEY].newValue,
+        ),
+      );
+    };
+    chrome.storage.onChanged.addListener(handleStorageChange);
+    return () => {
+      cancelled = true;
+      chrome.storage.onChanged.removeListener(handleStorageChange);
+    };
+  }, []);
 
   if (!settings) {
     return (
@@ -76,9 +122,17 @@ const Options: React.FC = () => {
     );
   }
 
-  const tabs: { id: Tab; label: string; icon: React.ReactNode }[] = [
+  const pendingConfigChanges = configUpdateState?.hasUpdate
+    ? configUpdateState.summary.totalChanges
+    : 0;
+  const tabs: { id: Tab; label: string; icon: React.ReactNode; badgeCount?: number }[] = [
     { id: 'extension', label: t('options.extensionSettings'), icon: <SettingsIcon size={15} /> },
-    { id: 'crawling', label: t('options.crawlingConfigs.title'), icon: <GlobeIcon size={15} /> },
+    {
+      id: 'crawling',
+      label: t('options.crawlingConfigs.title'),
+      icon: <GlobeIcon size={15} />,
+      badgeCount: pendingConfigChanges,
+    },
   ];
 
   return (
@@ -128,6 +182,16 @@ const Options: React.FC = () => {
               >
                 {tab.icon}
                 <span>{tab.label}</span>
+                {typeof tab.badgeCount === 'number' && tab.badgeCount > 0 && (
+                  <span
+                    className="px-1.5 py-0.5 text-[10px] font-bold leading-none rounded-full text-white tabular-nums"
+                    style={{ backgroundColor: CRAWLING_CONFIG_UPDATE.BADGE_COLOR }}
+                  >
+                    {tab.badgeCount > CRAWLING_CONFIG_UPDATE.MAX_BADGE_COUNT
+                      ? `${CRAWLING_CONFIG_UPDATE.MAX_BADGE_COUNT}+`
+                      : tab.badgeCount}
+                  </span>
+                )}
               </button>
             ))}
           </div>
@@ -209,6 +273,9 @@ const Options: React.FC = () => {
               showToast={toast.showToast}
               confirm={confirm}
               initialDomain={initialRoute.domain}
+              initialAction={initialRoute.action}
+              updateState={configUpdateState}
+              onUpdateStateChange={setConfigUpdateState}
             />
           )}
         </main>

@@ -290,4 +290,28 @@ describe('ExtensionAPI', () => {
       message: 'Extension initialization failed',
     });
   });
+
+  it('maps crawling config update state, check, and dismiss operations', async () => {
+    const state = {
+      hasUpdate: true,
+      summary: { addedDomains: ['new.com'], updatedDomains: [], totalChanges: 1 },
+    };
+    sendMessageMock
+      .mockResolvedValueOnce({ state })
+      .mockResolvedValueOnce({ state })
+      .mockResolvedValueOnce({ state: { ...state, hasUpdate: false } });
+
+    expect(await ExtensionAPI.getCrawlingConfigUpdateState()).toEqual(state);
+    expect(await ExtensionAPI.checkCrawlingConfigUpdates(true)).toEqual(state);
+    expect(await ExtensionAPI.dismissCrawlingConfigUpdate({ dismissRemaining: true })).toEqual({
+      ...state,
+      hasUpdate: false,
+    });
+
+    expect(sendMessageMock.mock.calls).toEqual([
+      [{ type: MESSAGES.GET_CRAWLING_CONFIG_UPDATE_STATE }],
+      [{ type: MESSAGES.CHECK_CRAWLING_CONFIG_UPDATES, payload: { force: true } }],
+      [{ type: MESSAGES.DISMISS_CRAWLING_CONFIG_UPDATE, payload: { dismissRemaining: true } }],
+    ]);
+  });
 });

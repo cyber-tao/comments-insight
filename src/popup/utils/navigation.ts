@@ -19,8 +19,19 @@ export const NavigationService = {
     return openExtensionPage(url);
   },
 
-  openOptionsPage(): Promise<void> {
-    return openExtensionPage(PATHS.OPTIONS_PAGE);
+  openOptionsPage(options?: { tab?: 'extension' | 'crawling'; action?: 'sync' }): Promise<void> {
+    if (!options?.tab && !options?.action) {
+      return openExtensionPage(PATHS.OPTIONS_PAGE);
+    }
+    const params = new URLSearchParams();
+    if (options.tab) {
+      params.set('tab', options.tab);
+    }
+    if (options.action) {
+      params.set('action', options.action);
+    }
+    const query = params.toString();
+    return openExtensionPage(query ? `${PATHS.OPTIONS_PAGE}?${query}` : PATHS.OPTIONS_PAGE);
   },
 
   openLogsPage(): Promise<void> {

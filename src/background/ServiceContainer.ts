@@ -9,6 +9,7 @@ import { EncryptionService } from './storage/EncryptionService';
 import { LogStore } from './storage/LogStore';
 import { TokenStatsStore } from './storage/TokenStatsStore';
 import { CrawlingConfigStore } from './storage/CrawlingConfigStore';
+import { CrawlingConfigUpdateService } from './CrawlingConfigUpdateService';
 
 export interface ServiceInstances {
   aiService: AIService;
@@ -22,6 +23,7 @@ export interface ServiceInstances {
   logStore: LogStore;
   tokenStatsStore: TokenStatsStore;
   crawlingConfigStore: CrawlingConfigStore;
+  crawlingConfigUpdateService: CrawlingConfigUpdateService;
 }
 
 class ServiceContainer {
@@ -36,6 +38,10 @@ class ServiceContainer {
       const tokenStatsStore = new TokenStatsStore();
       const logStore = new LogStore();
       const notificationService = new NotificationService();
+      const crawlingConfigUpdateService = new CrawlingConfigUpdateService(
+        settingsStore,
+        notificationService,
+      );
       const aiService = new AIService(settingsStore, logStore, tokenStatsStore);
       const commentAnalyzer = new CommentAnalyzer(aiService);
       const timestampNormalizer = new TimestampNormalizer(aiService);
@@ -52,6 +58,7 @@ class ServiceContainer {
         logStore,
         tokenStatsStore,
         crawlingConfigStore,
+        crawlingConfigUpdateService,
       };
     }
     return this.defaultServices;
@@ -76,3 +83,4 @@ export const getTaskManager = () => container.get('taskManager');
 export const getNotificationService = () => container.get('notificationService');
 export const getSettingsStore = () => container.get('settingsStore');
 export const getLogStore = () => container.get('logStore');
+export const getCrawlingConfigUpdateService = () => container.get('crawlingConfigUpdateService');

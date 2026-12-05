@@ -31,7 +31,7 @@ function canonicalize(value: unknown): unknown {
   return value;
 }
 
-function stableStringify(value: unknown): string {
+export function stableStringify(value: unknown): string {
   return JSON.stringify(canonicalize(value));
 }
 

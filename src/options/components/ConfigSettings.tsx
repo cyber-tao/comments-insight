@@ -1,12 +1,19 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Settings, CrawlingConfig, FieldSelector } from '../../types';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Settings,
+  SettingsPatch,
+  CrawlingConfig,
+  CrawlingConfigUpdateState,
+  FieldSelector,
+} from '../../types';
 import { useTranslation } from 'react-i18next';
 import { CrawlingConfigEditor } from './CrawlingConfigEditor';
-import { API } from '@/config/constants';
+import { API, CRAWLING_CONFIG_UPDATE } from '@/config/constants';
 import { resolveCrawlingConfigLastUpdated } from '@/utils/crawling-config';
 import { crawlingConfigSchema } from '@/utils/storage-validation';
 import { Logger } from '../../utils/logger';
 import { downloadTextFile } from '@/utils/download';
+import { ExtensionAPI } from '@/utils/extension-api';
 import { matchesDomain } from '@/utils/url';
 import { DownloadIcon, RefreshIcon, UploadIcon } from '@/components/Icons';
 import { ConfigList } from './ConfigList';
@@ -18,10 +25,13 @@ import type { ConfirmFunction } from '@/hooks/useConfirm';
 
 interface Props {
   settings: Settings;
-  onSettingsChange: (newSettings: Partial<Settings>) => void;
+  onSettingsChange: (newSettings: SettingsPatch) => void;
   showToast: (message: string, type?: 'info' | 'success' | 'error' | 'warning') => void;
   confirm: ConfirmFunction;
   initialDomain?: string | null;
+  initialAction?: 'sync' | null;
+  updateState?: CrawlingConfigUpdateState | null;
+  onUpdateStateChange?: (state: CrawlingConfigUpdateState) => void;
 }
 
 type ExportableCrawlingConfig = Omit<CrawlingConfig, 'fieldValidation'>;
@@ -51,14 +61,20 @@ export const ConfigSettings: React.FC<Props> = ({
   showToast,
   confirm,
   initialDomain,
+  initialAction,
+  updateState,
+  onUpdateStateChange,
 }) => {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const [editingId, setEditingId] = useState<string | null>(null);
   const [tempConfig, setTempConfig] = useState<CrawlingConfig | null>(null);
   const appliedInitialDomainRef = useRef<string | null>(null);
+  const appliedInitialActionRef = useRef(false);
+  const unmountedRef = useRef(false);
   const [exportSelection, setExportSelection] = useState<Record<string, boolean>>({});
   const [exportError, setExportError] = useState<string | null>(null);
   const [syncing, setSyncing] = useState(false);
+  const [checkingUpdates, setCheckingUpdates] = useState(false);
   const [syncDialogOpen, setSyncDialogOpen] = useState(false);
 
   // Safely access configs (it might be undefined if loaded from old initialized storage)
@@ -290,6 +306,9 @@ export const ConfigSettings: React.FC<Props> = ({
           case 'postContent':
             merged.postContent = conflict.incoming.postContent;
             break;
+          case 'postTime':
+            merged.postTime = conflict.incoming.postTime;
+            break;
           default:
             break;
         }
@@ -325,31 +344,146 @@ export const ConfigSettings: React.FC<Props> = ({
         }),
         'success',
       );
+      if (typeof ExtensionAPI.dismissCrawlingConfigUpdate === 'function') {
+        void ExtensionAPI.dismissCrawlingConfigUpdate({ dismissRemaining: true })
+          .then((nextState) => {
+            if (nextState) {
+              onUpdateStateChange?.(nextState);
+            }
+          })
+          .catch(() => undefined);
+      }
     }
     closeImport();
   };
 
+  const openRemoteConfigsPreview = useCallback(
+    async (cachedRemoteConfigs?: CrawlingConfig[]) => {
+      try {
+        setSyncing(true);
+        let remoteConfigs: unknown[] | undefined = cachedRemoteConfigs;
+        if (!remoteConfigs || remoteConfigs.length === 0) {
+          const response = await fetch(API.CRAWLING_CONFIGS_RAW_URL);
+          if (!response.ok) {
+            throw new Error(`Failed to fetch: ${response.statusText}`);
+          }
+          remoteConfigs = (await response.json()) as unknown[];
+        }
+
+        const result = processConfigs(remoteConfigs, true);
+        if (result && result.additions === 0 && result.conflicts === 0) {
+          showToast(t('options.crawlingConfigs.syncNoChanges'), 'info');
+        }
+      } catch (error) {
+        Logger.error('Failed to sync configs:', { error });
+        showToast(t('options.crawlingConfigs.syncError'), 'error');
+      } finally {
+        setSyncing(false);
+      }
+    },
+    [processConfigs, showToast, t],
+  );
+
   const handleSyncRemoteConfirm = async () => {
     setSyncDialogOpen(false);
-    try {
-      setSyncing(true);
-      const response = await fetch(API.CRAWLING_CONFIGS_RAW_URL);
-      if (!response.ok) {
-        throw new Error(`Failed to fetch: ${response.statusText}`);
-      }
-      const remoteConfigs = (await response.json()) as unknown[];
+    await openRemoteConfigsPreview();
+  };
 
-      const result = processConfigs(remoteConfigs, true);
-      if (result && result.additions === 0 && result.conflicts === 0) {
-        showToast(t('options.crawlingConfigs.syncNoChanges'), 'info');
+  const handleCheckUpdatesNow = async () => {
+    if (typeof ExtensionAPI.checkCrawlingConfigUpdates !== 'function') {
+      await openRemoteConfigsPreview();
+      return;
+    }
+
+    try {
+      setCheckingUpdates(true);
+      const nextState = await ExtensionAPI.checkCrawlingConfigUpdates(true);
+      if (!nextState) {
+        return;
       }
+      onUpdateStateChange?.(nextState);
+      if (nextState.lastError) {
+        showToast(t('options.crawlingConfigs.syncError'), 'error');
+        return;
+      }
+      if (nextState.hasUpdate && nextState.remoteConfigs && nextState.remoteConfigs.length > 0) {
+        processConfigs(nextState.remoteConfigs, true);
+        return;
+      }
+      showToast(t('options.crawlingConfigs.syncNoChanges'), 'info');
     } catch (error) {
-      Logger.error('Failed to sync configs:', { error });
+      Logger.error('Failed to check remote config updates:', { error });
       showToast(t('options.crawlingConfigs.syncError'), 'error');
     } finally {
-      setSyncing(false);
+      setCheckingUpdates(false);
     }
   };
+
+  const handleDismissUpdate = () => {
+    if (updateState) {
+      onUpdateStateChange?.({ ...updateState, hasUpdate: false });
+    }
+    if (typeof ExtensionAPI.dismissCrawlingConfigUpdate === 'function') {
+      void ExtensionAPI.dismissCrawlingConfigUpdate()
+        .then((nextState) => {
+          if (nextState) {
+            onUpdateStateChange?.(nextState);
+          }
+        })
+        .catch(() => undefined);
+    }
+  };
+
+  const latestOpenRemoteConfigsPreviewRef = useRef(openRemoteConfigsPreview);
+  const latestUpdateStateRef = useRef(updateState);
+  const latestOnUpdateStateChangeRef = useRef(onUpdateStateChange);
+  latestOpenRemoteConfigsPreviewRef.current = openRemoteConfigsPreview;
+  latestUpdateStateRef.current = updateState;
+  latestOnUpdateStateChangeRef.current = onUpdateStateChange;
+
+  useEffect(() => {
+    return () => {
+      unmountedRef.current = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (initialAction !== 'sync' || appliedInitialActionRef.current) {
+      return;
+    }
+    appliedInitialActionRef.current = true;
+
+    if (typeof window !== 'undefined' && window.history?.replaceState) {
+      const url = new URL(window.location.href);
+      if (url.searchParams.has('action')) {
+        url.searchParams.delete('action');
+        window.history.replaceState(null, '', `${url.pathname}${url.search}${url.hash}`);
+      }
+    }
+
+    void (async () => {
+      let cached = latestUpdateStateRef.current?.remoteConfigs;
+      if (
+        (!cached || cached.length === 0) &&
+        typeof ExtensionAPI.getCrawlingConfigUpdateState === 'function'
+      ) {
+        try {
+          const latestState = await ExtensionAPI.getCrawlingConfigUpdateState();
+          if (latestState) {
+            if (!unmountedRef.current) {
+              latestOnUpdateStateChangeRef.current?.(latestState);
+            }
+            cached = latestState.remoteConfigs;
+          }
+        } catch {
+          // Fallback to direct fetch in openRemoteConfigsPreview
+        }
+      }
+      if (!unmountedRef.current) {
+        await latestOpenRemoteConfigsPreviewRef.current(cached);
+      }
+    })();
+  }, [initialAction]);
 
   const handleSave = () => {
     if (tempConfig) {
@@ -466,6 +600,128 @@ export const ConfigSettings: React.FC<Props> = ({
       {exportError && (
         <div className="mb-4 text-sm" style={{ color: 'var(--accent-danger)' }}>
           {exportError}
+        </div>
+      )}
+
+      <div
+        className="mb-5 p-3.5 rounded-xl border flex flex-wrap items-center justify-between gap-3"
+        style={{
+          backgroundColor: 'var(--bg-secondary)',
+          borderColor: 'var(--border-primary)',
+        }}
+      >
+        <div className="flex flex-wrap items-center gap-4">
+          <label
+            className="inline-flex items-center gap-2 text-xs font-medium cursor-pointer"
+            style={{ color: 'var(--text-primary)' }}
+          >
+            <input
+              type="checkbox"
+              checked={
+                settings.autoCheckCrawlingConfigUpdates ?? CRAWLING_CONFIG_UPDATE.DEFAULT_ENABLED
+              }
+              onChange={(e) =>
+                onSettingsChange({ autoCheckCrawlingConfigUpdates: e.target.checked })
+              }
+              className="h-4 w-4 rounded"
+              style={{ borderColor: 'var(--border-primary)' }}
+            />
+            <span>{t('options.crawlingConfigs.autoCheckUpdates')}</span>
+          </label>
+
+          <label className="inline-flex items-center gap-2 text-xs">
+            <span style={{ color: 'var(--text-muted)' }}>
+              {t('options.crawlingConfigs.autoCheckInterval')}
+            </span>
+            <select
+              aria-label={t('options.crawlingConfigs.autoCheckInterval')}
+              value={
+                settings.crawlingConfigUpdateCheckIntervalHours ??
+                CRAWLING_CONFIG_UPDATE.DEFAULT_INTERVAL_HOURS
+              }
+              disabled={!(settings.autoCheckCrawlingConfigUpdates ?? true)}
+              onChange={(e) =>
+                onSettingsChange({
+                  crawlingConfigUpdateCheckIntervalHours: Number(e.target.value),
+                })
+              }
+              className="theme-input text-xs py-1 px-2 disabled:opacity-50"
+            >
+              <option value={12}>{t('options.crawlingConfigs.interval12Hours')}</option>
+              <option value={24}>{t('options.crawlingConfigs.interval24Hours')}</option>
+              <option value={168}>{t('options.crawlingConfigs.interval7Days')}</option>
+            </select>
+          </label>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-3">
+          <span className="text-xs tabular-nums" style={{ color: 'var(--text-muted)' }}>
+            {updateState?.lastCheckedAt
+              ? t('options.crawlingConfigs.lastChecked', {
+                  time: new Date(updateState.lastCheckedAt).toLocaleString(i18n?.resolvedLanguage),
+                })
+              : t('options.crawlingConfigs.neverChecked')}
+          </span>
+          <button
+            type="button"
+            onClick={() => void handleCheckUpdatesNow()}
+            disabled={checkingUpdates || syncing}
+            className="theme-button-secondary px-3 py-1.5 text-xs inline-flex items-center gap-1.5 disabled:opacity-50"
+          >
+            <RefreshIcon size={13} className={checkingUpdates ? 'animate-spin' : ''} />
+            <span>
+              {checkingUpdates
+                ? t('options.crawlingConfigs.checking')
+                : t('options.crawlingConfigs.checkNow')}
+            </span>
+          </button>
+        </div>
+      </div>
+
+      {updateState?.hasUpdate && updateState.summary.totalChanges > 0 && (
+        <div
+          role="status"
+          className="mb-5 p-4 rounded-xl border flex flex-wrap items-center justify-between gap-3"
+          style={{
+            backgroundColor: 'var(--accent-warning-soft)',
+            borderColor: 'rgba(217, 119, 6, 0.35)',
+          }}
+        >
+          <div className="min-w-0">
+            <div className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>
+              {t('options.crawlingConfigs.updateAvailableTitle', {
+                count: updateState.summary.totalChanges,
+              })}
+            </div>
+            <div
+              className="text-xs mt-1 font-mono-code break-all"
+              style={{ color: 'var(--text-secondary)' }}
+            >
+              {t('options.crawlingConfigs.updateAvailableDomains', {
+                domains: [
+                  ...updateState.summary.addedDomains,
+                  ...updateState.summary.updatedDomains,
+                ].join(', '),
+              })}
+            </div>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={handleDismissUpdate}
+              className="theme-button-secondary px-3 py-1.5 text-xs"
+            >
+              {t('options.crawlingConfigs.dismissUpdate')}
+            </button>
+            <button
+              type="button"
+              onClick={() => void openRemoteConfigsPreview(updateState.remoteConfigs)}
+              disabled={syncing}
+              className="theme-button-primary px-3.5 py-1.5 text-xs disabled:opacity-50"
+            >
+              {t('options.crawlingConfigs.reviewAndUpdate')}
+            </button>
+          </div>
         </div>
       )}
 

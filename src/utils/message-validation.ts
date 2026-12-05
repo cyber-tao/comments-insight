@@ -91,6 +91,17 @@ const messagePayloadSchemas: Record<Message['type'], z.ZodTypeAny> = {
     domain: nonEmptyString,
     fieldValidation: z.record(nonEmptyString, z.enum(['success', 'failed'])),
   }),
+  GET_CRAWLING_CONFIG_UPDATE_STATE: optionalUndefinedPayload,
+  CHECK_CRAWLING_CONFIG_UPDATES: z
+    .object({
+      force: z.boolean().optional(),
+    })
+    .optional(),
+  DISMISS_CRAWLING_CONFIG_UPDATE: z
+    .object({
+      dismissRemaining: z.boolean().optional(),
+    })
+    .optional(),
   START_EXTRACTION: z.object({
     url: nonEmptyString,
     maxComments: z.number().int().positive().optional(),
