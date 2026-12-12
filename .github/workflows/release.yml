@@ -165,6 +165,7 @@ jobs:
           access_token_scopes: https://www.googleapis.com/auth/chromewebstore
 
       - name: Upload to Chrome Web Store (API v2)
+        shell: bash
         if: env.HAS_CWS_TARGETS == 'true' && (env.HAS_CWS_OIDC == 'true' || env.HAS_CWS_SA_KEY == 'true' || env.HAS_CWS_OAUTH == 'true')
         env:
           CHROME_PUBLISHER_ID: ${{ secrets.CHROME_PUBLISHER_ID }}
@@ -178,6 +179,7 @@ jobs:
           CWS_PUBLISH_TYPE: ${{ inputs.publish_type }}
           CWS_DEPLOY_PERCENTAGE: ${{ inputs.deploy_percentage }}
         run: |
+          set -o pipefail
           node scripts/publish-cws.mjs --file dist/extension.zip | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Warn when Chrome Web Store secrets are missing

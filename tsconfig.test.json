@@ -2,6 +2,7 @@
   "extends": "./tsconfig.json",
   "compilerOptions": {
     "lib": ["ES2023", "DOM", "DOM.Iterable"],
+    "allowJs": true,
     "noEmit": true,
     "types": ["vitest/globals", "node", "chrome"]
   },

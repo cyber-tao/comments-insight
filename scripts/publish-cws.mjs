@@ -319,18 +319,7 @@ export async function waitForUploadCompletion(
   );
 }
 
-export async function publishItem(
-  {
-    publisherId,
-    extensionId,
-    accessToken,
-    publishType,
-    deployPercentage,
-    skipReview,
-    blockOnWarnings,
-  },
-  fetchImpl = fetch,
-) {
+function buildPublishPayload({ publishType, deployPercentage, skipReview, blockOnWarnings }) {
   const payload = {};
 
   if (publishType !== undefined && publishType !== '') {
@@ -345,16 +334,12 @@ export async function publishItem(
   const normalizedDeployPercentage =
     typeof deployPercentage === 'string' ? deployPercentage.trim() : deployPercentage;
   if (normalizedDeployPercentage !== undefined && normalizedDeployPercentage !== '') {
-    const parsedPct =
-      typeof normalizedDeployPercentage === 'number'
-        ? normalizedDeployPercentage
-        : Number(String(normalizedDeployPercentage));
-    if (!Number.isInteger(parsedPct) || parsedPct < 0 || parsedPct > 100) {
+    if (!/^(?:[1-9]\d?|100)$/.test(String(normalizedDeployPercentage))) {
       throw new Error(
-        `Invalid deployPercentage "${String(deployPercentage)}". Expected integer 0-100.`,
+        `Invalid deployPercentage "${String(deployPercentage)}". Expected integer 1-100.`,
       );
     }
-    payload.deployInfos = [{ deployPercentage: parsedPct }];
+    payload.deployInfos = [{ deployPercentage: Number(normalizedDeployPercentage) }];
   }
 
   if (typeof skipReview === 'boolean') {
@@ -363,7 +348,10 @@ export async function publishItem(
   if (typeof blockOnWarnings === 'boolean') {
     payload.blockOnWarnings = blockOnWarnings;
   }
+  return payload;
+}
 
+async function sendPublishRequest({ publisherId, extensionId, accessToken }, payload, fetchImpl) {
   const url = `${CWS_API_BASE}/publishers/${encodeURIComponent(publisherId)}/items/${encodeURIComponent(extensionId)}:publish`;
   const response = await fetchImpl(url, {
     method: 'POST',
@@ -380,6 +368,10 @@ export async function publishItem(
   }
 
   return data;
+}
+
+export async function publishItem(options, fetchImpl = fetch) {
+  return sendPublishRequest(options, buildPublishPayload(options), fetchImpl);
 }
 
 export function parseCliArgs(argv, env = process.env) {
@@ -418,9 +410,12 @@ export function parseCliArgs(argv, env = process.env) {
         break;
       case '--publish-type':
         options.publishType = argv[++i];
+        if (!options.publishType?.trim()) throw new Error('--publish-type requires a value.');
         break;
       case '--deploy-percentage':
         options.deployPercentage = argv[++i];
+        if (!options.deployPercentage?.trim())
+          throw new Error('--deploy-percentage requires a value.');
         break;
       case '--skip-review':
         options.skipReview = true;
@@ -455,6 +450,8 @@ export async function runPublish(options, deps = {}) {
     throw new Error('Package file path (--file) is required.');
   }
 
+  // Uploading changes the draft even if the later publish request fails.
+  const publishPayload = buildPublishPayload(options);
   const accessToken = await resolveAccessToken(env, fetchImpl);
 
   log(
@@ -480,16 +477,9 @@ export async function runPublish(options, deps = {}) {
 
   let publishResult = null;
   if (options.publish) {
-    publishResult = await publishItem(
-      {
-        publisherId,
-        extensionId,
-        accessToken,
-        publishType: options.publishType,
-        deployPercentage: options.deployPercentage,
-        skipReview: options.skipReview,
-        blockOnWarnings: options.blockOnWarnings,
-      },
+    publishResult = await sendPublishRequest(
+      { publisherId, extensionId, accessToken },
+      publishPayload,
       fetchImpl,
     );
   }

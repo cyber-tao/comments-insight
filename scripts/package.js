@@ -10,7 +10,8 @@ const distPath = path.resolve(__dirname, '../dist');
 const outputFileName = 'extension.zip';
 const outputPath = path.resolve(distPath, outputFileName);
 const zipCompressionLevel = 9;
-const zipModifiedTime = new Date('1980-01-01T00:00:00Z');
+// ZIP timestamps use local calendar fields. UTC midnight can be 1979 in the Americas.
+const zipModifiedTime = new Date(1980, 0, 1, 12);
 
 // Files that should never ship to the Web Store. Source maps in particular
 // would expose internals, and the packaged archive itself must not be nested.
@@ -44,6 +45,7 @@ function shouldIncludeFile(relativePath) {
 async function collectZippableFiles(directory, rootDirectory = directory) {
   const files = {};
   const entries = await fs.readdir(directory, { withFileTypes: true });
+  entries.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
 
   for (const entry of entries) {
     const fullPath = path.join(directory, entry.name);

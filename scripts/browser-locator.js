@@ -13,26 +13,30 @@ async function getPuppeteerCacheBrowsers() {
     return [];
   }
 
-  // <cache>/chrome/<build>/chrome-win64/chrome.exe -> <cache>/chrome
-  const buildsDir = path.dirname(path.dirname(path.dirname(pinnedPath)));
-  const executableRelativePath = path.relative(path.dirname(buildsDir), pinnedPath);
-  const buildSegmentIndex = executableRelativePath.indexOf(path.sep);
-  const executableSuffix =
-    buildSegmentIndex === -1 ? '' : executableRelativePath.slice(buildSegmentIndex + 1);
-
-  let builds = [];
   try {
-    builds = fs
+    // The executable may be several levels inside a macOS .app bundle.
+    const { cacheDirectory: cacheDir } = await puppeteer.configuration();
+    if (!cacheDir) return [pinnedPath];
+    const buildsDir = path.join(cacheDir, 'chrome');
+    const relative = path.relative(buildsDir, pinnedPath);
+    const [pinnedBuild, ...suffix] = relative.split(path.sep);
+    if (path.isAbsolute(relative) || pinnedBuild === '..' || !suffix.length) return [pinnedPath];
+    const platformPrefix = pinnedBuild.split('-')[0] + '-';
+    const alternatives = fs
       .readdirSync(buildsDir, { withFileTypes: true })
-      .filter((entry) => entry.isDirectory())
+      .filter(
+        (entry) =>
+          entry.isDirectory() &&
+          entry.name.startsWith(platformPrefix) &&
+          entry.name !== pinnedBuild,
+      )
       .map((entry) => entry.name)
-      .sort()
-      .reverse();
+      .sort((a, b) => b.localeCompare(a, 'en', { numeric: true }))
+      .map((build) => path.join(buildsDir, build, ...suffix));
+    return [pinnedPath, ...alternatives];
   } catch {
     return [pinnedPath];
   }
-
-  return [pinnedPath, ...builds.map((build) => path.join(buildsDir, build, executableSuffix))];
 }
 
 export async function getChromeExecutablePath() {

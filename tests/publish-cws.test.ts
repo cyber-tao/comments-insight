@@ -8,6 +8,7 @@ import {
   createServiceAccountJwt,
   parseCliArgs,
   parseServiceAccountKey,
+  publishItem,
   resolveAccessToken,
   runPublish,
 } from '../scripts/publish-cws.mjs';
@@ -148,6 +149,63 @@ describe('publish-cws (Chrome Web Store API v2)', () => {
     await expect(resolveAccessToken({}, vi.fn())).rejects.toThrow(
       /Missing Chrome Web Store credentials/i,
     );
+  });
+
+  it.each(['0', '-1', '101', '1.2', '1e1', 'invalid'])(
+    'rejects a rollout of %s before authentication or upload',
+    async (deployPercentage) => {
+      const fetchImpl = vi.fn();
+      await expect(
+        runPublish(
+          {
+            filePath: zipPath,
+            publisherId: 'pub',
+            extensionId: 'ext',
+            publish: true,
+            deployPercentage,
+          },
+          {
+            fetchImpl,
+            env: {
+              CHROME_CLIENT_ID: 'cid',
+              CHROME_CLIENT_SECRET: 'secret',
+              CHROME_REFRESH_TOKEN: 'token',
+            },
+          },
+        ),
+      ).rejects.toThrow(/Expected integer 1-100/);
+      expect(fetchImpl).not.toHaveBeenCalled();
+    },
+  );
+
+  it('rejects an invalid publish type before changing the draft and requires CLI values', async () => {
+    const fetchImpl = vi.fn();
+    await expect(
+      runPublish(
+        {
+          filePath: zipPath,
+          publisherId: 'pub',
+          extensionId: 'ext',
+          publish: true,
+          publishType: 'UNKNOWN',
+        },
+        { fetchImpl, env: { CHROME_ACCESS_TOKEN: 'token' } },
+      ),
+    ).rejects.toThrow(/Invalid publishType/);
+    expect(fetchImpl).not.toHaveBeenCalled();
+    expect(() => parseCliArgs(['--deploy-percentage'], {})).toThrow(/requires a value/);
+    expect(() => parseCliArgs(['--publish-type'], {})).toThrow(/requires a value/);
+  });
+
+  it.each([1, 100])('accepts the rollout boundary %i', async (deployPercentage) => {
+    const fetchImpl = vi.fn().mockResolvedValue(makeJsonResponse({ state: 'PENDING_REVIEW' }));
+    await publishItem(
+      { publisherId: 'pub', extensionId: 'ext', accessToken: 'token', deployPercentage },
+      fetchImpl,
+    );
+    expect(JSON.parse(fetchImpl.mock.calls[0][1].body)).toEqual({
+      deployInfos: [{ deployPercentage }],
+    });
   });
 
   it('uploads in draft mode without calling :publish when upload succeeds immediately', async () => {
