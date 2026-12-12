@@ -134,11 +134,7 @@
     "settingsConflict": "Les paramètres ont changé dans une autre page. Vos modifications non enregistrées ont été conservées. Rechargez la page avant de réessayer.",
     "importedSuccess": "Paramètres importés et appliqués.",
     "domAnalysisConfig": "Configuration de l'analyse DOM",
-    "domAnalysisHint": "Configurer les paramètres de profondeur pour que l'IA analyse la structure de la page lors de la recherche de sélecteurs de commentaires (options avancées)",
-    "initialDepth": "Profondeur initiale",
-    "initialDepthHint": "Profondeur initiale pour l'analyse de l'arbre DOM (utiliser des valeurs basses pour les pages simples, plus élevées pour les structures imbriquées complexes)",
-    "expandDepth": "Profondeur d'expansion",
-    "expandDepthHint": "Profondeur lors de l'exploration de nœuds spécifiques (généralement 2 suffit)",
+    "domAnalysisHint": "Limitez la profondeur de la structure de page utilisée pour générer les règles.",
     "maxDepth": "Profondeur max",
     "maxDepthHint": "Profondeur maximale pour l'analyse complète de la structure DOM (utiliser des valeurs plus élevées pour les pages très complexes)",
     "recommended": "Recommandé",
@@ -175,11 +171,11 @@
     "configureAllFields": "Veuillez configurer tous les champs requis",
     "crawlingConfigs": {
       "title": "Configurations de scan",
-      "subtitle": "Gérer les règles d'extraction pour différents sites. Ces configurations remplaceront la détection automatique de l'IA.",
+      "subtitle": "Gérez les règles des sites. Les sous-domaines utilisent la règle la plus précise.",
       "newConfig": "Nouveau",
       "importConfig": "Importer",
       "exportConfig": "Exporter",
-      "noConfigs": "Aucune configuration. L'extension générera automatiquement des configurations lorsque vous visiterez de nouveaux sites.",
+      "noConfigs": "Aucune règle. Ajoutez ou importez une règle, ou générez une configuration depuis l’extension sur la page cible.",
       "updated": "Mis à jour le",
       "exportSelectAtLeastOne": "Sélectionnez au moins une configuration à exporter.",
       "importTitle": "Importer des configurations de scan",
@@ -233,8 +229,8 @@
       "saveChanges": "Enregistrer les modifications",
       "invalidDraft": "La configuration est invalide. Renseignez les sélecteurs obligatoires avant d'enregistrer ; votre brouillon a été conservé.",
       "cancel": "Annuler",
-      "domain": "Domaine / Modèle d'URL",
-      "domainHint": "ex : youtube.com ou https://example.com/blog/*",
+      "domain": "Domaine",
+      "domainHint": "example.com",
       "commentSection": "Paramètres de la section commentaires",
       "containerSelector": "Sélecteur de conteneur (élément enveloppant tous les commentaires)",
       "itemSelector": "Sélecteur d'élément (élément de commentaire individuel)",
@@ -267,13 +263,19 @@
       "matched": "Correspondance trouvée",
       "notMatched": "Aucune correspondance",
       "selectorExample": ".class ou #id",
-      "selector": "Sélecteur",
       "selectorType": "Type de sélecteur",
       "optionalAttribute": "Attribut (facultatif)",
-      "selectForExport": "Sélectionner {{domain}} pour l’exportation"
+      "selectForExport": "Sélectionner {{domain}} pour l’exportation",
+      "intervalHours": "{{hours}} h",
+      "duplicateDomain": "Ce domaine a déjà une règle. Modifiez-la.",
+      "ruleConflict": "Les règles ont changé ailleurs. Comparez votre brouillon aux dernières règles avant de l’enregistrer.",
+      "invalidMerge": "Sélectionnez le conteneur et l’élément de réponse ou supprimez toutes les règles de réponse.",
+      "compareLatest": "Comparer aux dernières règles"
     },
     "placeholder_language_name": "Nom de la langue sélectionnée pour le rapport.",
-    "placeholder_top_comments_data": "Échantillon des commentaires les plus populaires parmi ceux extraits."
+    "placeholder_top_comments_data": "Échantillon des commentaires les plus populaires parmi ceux extraits.",
+    "numberRange": "Saisissez un entier entre {{min}} et {{max}}.",
+    "retrySave": "Réessayer d’enregistrer"
   },
   "history": {
     "title": "Historique",
@@ -414,7 +416,9 @@
     "sourcePageChanged": "La page source a changé. Rouvrez l’extension sur la page souhaitée et réessayez.",
     "extractionResultTooLarge": "Les commentaires et réponses extraits dépassent la taille maximale du résultat. Réduisez le nombre de commentaires et réessayez.",
     "aiEndpointRedirect": "Le point de terminaison IA a renvoyé une redirection. Saisissez l’URL finale de l’API dans les paramètres.",
-    "dynamicReportContextExceeded": "Le rapport d’analyse et le prompt dépassent la limite de contexte du modèle. Utilisez une fenêtre de contexte plus grande ou raccourcissez le prompt du rapport. Le rapport Markdown reste enregistré."
+    "dynamicReportContextExceeded": "Le rapport d’analyse et le prompt dépassent la limite de contexte du modèle. Utilisez une fenêtre de contexte plus grande ou raccourcissez le prompt du rapport. Le rapport Markdown reste enregistré.",
+    "crawlingRuleMissing": "Générez ou ajoutez d’abord une règle d’extraction pour cette page.",
+    "analysisContextExceeded": "L’analyse dépasse la limite du modèle. Raccourcissez les instructions ou augmentez la fenêtre de contexte."
   },
   "notification": {
     "extractionCompleted": "Extraction terminée pour \"{{title}}\"{{comments}}",

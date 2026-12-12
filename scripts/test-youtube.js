@@ -77,11 +77,7 @@ async function injectSettings(browser, backgroundTarget, settings) {
 
   worker.on('console', (message) => console.log('[WORKER CONSOLE]', message.text()));
 
-  const minimalSettings = {
-    ...settings,
-    crawlingConfigs: [],
-    selectorCache: [],
-  };
+  const { aiModel, aiTimeout, normalizeTimestamps, maxReplyDepth } = settings;
   const extensionId = new URL(backgroundTarget.url()).host;
   const settingsPage = await browser.newPage();
 
@@ -89,9 +85,16 @@ async function injectSettings(browser, backgroundTarget, settings) {
     await settingsPage.goto(`chrome-extension://${extensionId}/src/options/index.html`, {
       waitUntil: 'domcontentloaded',
     });
+    const { settings: current } = await sendExtensionMessage(settingsPage, {
+      type: 'GET_SETTINGS',
+    });
     const response = await sendExtensionMessage(settingsPage, {
       type: 'SAVE_SETTINGS',
-      payload: { settings: minimalSettings },
+      payload: {
+        settings: { aiModel, aiTimeout, normalizeTimestamps, maxReplyDepth },
+        expectedAiEndpoint: current.aiModel.apiUrl,
+        expectedAiProtocol: current.aiModel.protocol,
+      },
     });
     if (!response?.success) {
       throw new Error('Failed to save test settings');
@@ -211,6 +214,12 @@ async function runTest() {
       throw new Error(`Could not resolve target tab for ${pageUrl}`);
     }
 
+    const { config } = await sendExtensionMessage(controlPage, {
+      type: 'GET_CRAWLING_CONFIG',
+      payload: { domain: new URL(pageUrl).hostname },
+    });
+    if (!config)
+      throw new Error('No matching extraction rule. Choose a page covered by a bundled rule.');
     console.log('Starting extraction through the background task flow...');
     const startResponse = await sendExtensionMessage(controlPage, {
       type: 'START_EXTRACTION',

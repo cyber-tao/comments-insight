@@ -5,6 +5,7 @@ import {
   diffCrawlingConfigs,
   validateAndDedupeCrawlingConfigs,
 } from '@/utils/crawling-config-sync';
+import { Mutex } from '@/utils/promise';
 import { Logger } from '@/utils/logger';
 import {
   createEmptyCrawlingConfigUpdateState,
@@ -21,6 +22,8 @@ type RemoteFetchResult =
   | { notModified: false; etag?: string; configs: CrawlingConfig[] };
 
 export class CrawlingConfigUpdateService {
+  private readonly updateLock = new Mutex();
+  private dismissRevision = 0;
   private inFlightCheck: Promise<CrawlingConfigUpdateState> | null = null;
 
   constructor(
@@ -34,7 +37,11 @@ export class CrawlingConfigUpdateService {
         this.settingsStore.getSettings(),
         this.readState(),
       ]);
-      await this.updateBadge(state);
+      if (state.remoteConfigs?.length) {
+        await this.reconcileWithLocalConfigs();
+      } else {
+        await this.updateBadge(state);
+      }
       await this.syncAlarmSchedule(settings, state);
     } catch (error) {
       Logger.warn('[CrawlingConfigUpdateService] Initialization failed', { error });
@@ -122,64 +129,76 @@ export class CrawlingConfigUpdateService {
   }
 
   async dismissCurrentUpdate(
-    options: { dismissRemaining?: boolean } = {},
+    options: { dismissRemaining?: boolean; expectedRemoteFingerprint?: string } = {},
   ): Promise<CrawlingConfigUpdateState> {
-    let state = await this.readState();
+    return this.updateLock.withLock(async () => {
+      let state = await this.readState();
+      if (
+        options.expectedRemoteFingerprint !== undefined &&
+        options.expectedRemoteFingerprint !== state.remoteFingerprint
+      )
+        return state;
+      this.dismissRevision++;
 
-    if (options.dismissRemaining && state.remoteConfigs && state.remoteConfigs.length > 0) {
-      state = await this.computeReconciledState(state);
-    }
+      if (options.dismissRemaining && state.remoteConfigs && state.remoteConfigs.length > 0) {
+        state = await this.computeReconciledState(state);
+      }
 
-    const dismissedDiffFingerprint = state.pendingDiffFingerprint;
-    const dismissedRemoteFingerprint = state.remoteFingerprint;
-    const nextState: CrawlingConfigUpdateState = {
-      ...state,
-      ...(dismissedDiffFingerprint ? { dismissedDiffFingerprint } : {}),
-      ...(dismissedRemoteFingerprint ? { dismissedRemoteFingerprint } : {}),
-      hasUpdate: false,
-    };
+      const dismissedDiffFingerprint = state.pendingDiffFingerprint;
+      const dismissedRemoteFingerprint = dismissedDiffFingerprint
+        ? state.remoteFingerprint
+        : undefined;
+      const nextState: CrawlingConfigUpdateState = {
+        ...state,
+        ...(dismissedDiffFingerprint ? { dismissedDiffFingerprint } : {}),
+        ...(dismissedRemoteFingerprint ? { dismissedRemoteFingerprint } : {}),
+        hasUpdate: false,
+      };
 
-    await this.writeState(nextState);
-    await this.updateBadge(nextState);
-    return nextState;
+      await this.writeState(nextState);
+      await this.updateBadge(nextState);
+      return nextState;
+    });
   }
 
   async reconcileWithLocalConfigs(): Promise<CrawlingConfigUpdateState> {
-    const prevState = await this.readState();
-    if (!prevState.remoteConfigs || prevState.remoteConfigs.length === 0) {
-      return prevState;
-    }
+    return this.updateLock.withLock(async () => {
+      const prevState = await this.readState();
+      if (!prevState.remoteConfigs || prevState.remoteConfigs.length === 0) {
+        return prevState;
+      }
 
-    const nextState = await this.computeReconciledState(prevState);
-    await this.writeState(nextState);
-    await this.updateBadge(nextState);
-    return nextState;
+      const nextState = await this.computeReconciledState(prevState);
+      await this.writeState(nextState);
+      await this.updateBadge(nextState);
+      return nextState;
+    });
   }
 
   private async runCheck(
     trigger: 'scheduled' | 'manual',
     force: boolean,
   ): Promise<CrawlingConfigUpdateState> {
-    const prevState = await this.readState();
+    const dismissRevision = this.dismissRevision;
+    const cachedState = await this.readState();
     const now = Date.now();
 
     try {
-      const settings = await this.settingsStore.getSettings();
       const canUseEtag =
         !force &&
-        typeof prevState.etag === 'string' &&
-        prevState.etag.length > 0 &&
-        Array.isArray(prevState.remoteConfigs) &&
-        prevState.remoteConfigs.length > 0;
+        typeof cachedState.etag === 'string' &&
+        cachedState.etag.length > 0 &&
+        Array.isArray(cachedState.remoteConfigs) &&
+        cachedState.remoteConfigs.length > 0;
 
-      let fetched = await this.fetchRemoteConfigs(canUseEtag ? prevState.etag : undefined);
+      let fetched = await this.fetchRemoteConfigs(canUseEtag ? cachedState.etag : undefined);
       let remoteConfigs: CrawlingConfig[];
       let etag = fetched.etag;
 
       if (fetched.notModified) {
-        if (prevState.remoteConfigs && prevState.remoteConfigs.length > 0) {
-          remoteConfigs = prevState.remoteConfigs;
-          etag = fetched.etag ?? prevState.etag;
+        if (cachedState.remoteConfigs && cachedState.remoteConfigs.length > 0) {
+          remoteConfigs = cachedState.remoteConfigs;
+          etag = fetched.etag ?? cachedState.etag;
         } else {
           fetched = await this.fetchRemoteConfigs(undefined);
           if (fetched.notModified) {
@@ -192,76 +211,85 @@ export class CrawlingConfigUpdateService {
         remoteConfigs = fetched.configs;
       }
 
-      const diff = diffCrawlingConfigs(settings.crawlingConfigs, remoteConfigs, {
-        ignoredDomains: settings.disabledDefaultConfigDomains,
-        defaultChoice: 'incoming',
-      });
-      const nextRemoteFingerprint = stableStringify(
-        remoteConfigs.map(({ id: _id, lastUpdated: _lastUpdated, ...rest }) => rest),
-      );
-      const pendingDiffFingerprint = diff.diffFingerprint || undefined;
-      const clearDismissed =
-        diff.summary.totalChanges === 0 || (trigger === 'manual' && diff.summary.totalChanges > 0);
-      const dismissedDiffFingerprint = clearDismissed
-        ? undefined
-        : prevState.dismissedDiffFingerprint;
-      const dismissedRemoteFingerprint = clearDismissed
-        ? undefined
-        : prevState.dismissedRemoteFingerprint;
-      const isDismissed = Boolean(
-        (pendingDiffFingerprint &&
-          dismissedDiffFingerprint &&
-          pendingDiffFingerprint === dismissedDiffFingerprint) ||
-        (nextRemoteFingerprint &&
-          dismissedRemoteFingerprint &&
-          nextRemoteFingerprint === dismissedRemoteFingerprint),
-      );
-      const hasUpdate = diff.summary.totalChanges > 0 && !isDismissed;
+      // Serialize only reconciliation and publication. The network may be slow, and
+      // a save or dismissal made in the meantime must be reflected in this check.
+      return await this.updateLock.withLock(async () => {
+        const prevState = await this.readState();
+        const settings = await this.settingsStore.getSettings();
+        const diff = diffCrawlingConfigs(settings.crawlingConfigs, remoteConfigs, {
+          ignoredDomains: settings.disabledDefaultConfigDomains,
+          defaultChoice: 'incoming',
+        });
+        const nextRemoteFingerprint = stableStringify(
+          remoteConfigs.map(({ id: _id, lastUpdated: _lastUpdated, ...rest }) => rest),
+        );
+        const pendingDiffFingerprint = diff.diffFingerprint || undefined;
+        const clearDismissed =
+          diff.summary.totalChanges === 0 ||
+          (trigger === 'manual' && dismissRevision === this.dismissRevision);
+        const dismissedDiffFingerprint = clearDismissed
+          ? undefined
+          : prevState.dismissedDiffFingerprint;
+        const dismissedRemoteFingerprint = clearDismissed
+          ? undefined
+          : prevState.dismissedRemoteFingerprint;
+        const isDismissed = Boolean(
+          (pendingDiffFingerprint &&
+            dismissedDiffFingerprint &&
+            pendingDiffFingerprint === dismissedDiffFingerprint) ||
+          (nextRemoteFingerprint &&
+            dismissedRemoteFingerprint &&
+            nextRemoteFingerprint === dismissedRemoteFingerprint),
+        );
+        const hasUpdate = diff.summary.totalChanges > 0 && !isDismissed;
 
-      let nextState: CrawlingConfigUpdateState = {
-        lastCheckedAt: now,
-        lastSucceededAt: now,
-        ...(etag ? { etag } : {}),
-        remoteFingerprint: nextRemoteFingerprint,
-        ...(pendingDiffFingerprint ? { pendingDiffFingerprint } : {}),
-        ...(dismissedDiffFingerprint ? { dismissedDiffFingerprint } : {}),
-        ...(dismissedRemoteFingerprint ? { dismissedRemoteFingerprint } : {}),
-        ...(prevState.notifiedDiffFingerprint
-          ? { notifiedDiffFingerprint: prevState.notifiedDiffFingerprint }
-          : {}),
-        hasUpdate,
-        summary: diff.summary,
-        remoteConfigs,
-      };
-
-      await this.writeState(nextState);
-      await this.updateBadge(nextState);
-
-      if (
-        trigger === 'scheduled' &&
-        hasUpdate &&
-        pendingDiffFingerprint &&
-        pendingDiffFingerprint !== prevState.notifiedDiffFingerprint
-      ) {
-        await this.notificationService.showCrawlingConfigUpdateAvailable(diff.summary);
-        nextState = {
-          ...nextState,
-          notifiedDiffFingerprint: pendingDiffFingerprint,
+        let nextState: CrawlingConfigUpdateState = {
+          lastCheckedAt: now,
+          lastSucceededAt: now,
+          ...(etag ? { etag } : {}),
+          remoteFingerprint: nextRemoteFingerprint,
+          ...(pendingDiffFingerprint ? { pendingDiffFingerprint } : {}),
+          ...(dismissedDiffFingerprint ? { dismissedDiffFingerprint } : {}),
+          ...(dismissedRemoteFingerprint ? { dismissedRemoteFingerprint } : {}),
+          ...(prevState.notifiedDiffFingerprint
+            ? { notifiedDiffFingerprint: prevState.notifiedDiffFingerprint }
+            : {}),
+          hasUpdate,
+          summary: diff.summary,
+          remoteConfigs,
         };
-        await this.writeState(nextState);
-      }
 
-      return nextState;
+        await this.writeState(nextState);
+        await this.updateBadge(nextState);
+
+        if (
+          trigger === 'scheduled' &&
+          hasUpdate &&
+          pendingDiffFingerprint &&
+          pendingDiffFingerprint !== prevState.notifiedDiffFingerprint
+        ) {
+          await this.notificationService.showCrawlingConfigUpdateAvailable(diff.summary);
+          nextState = {
+            ...nextState,
+            notifiedDiffFingerprint: pendingDiffFingerprint,
+          };
+          await this.writeState(nextState);
+        }
+
+        return nextState;
+      });
     } catch (error) {
       const errorMessage = error instanceof Error ? error.message : String(error);
       Logger.warn('[CrawlingConfigUpdateService] Update check failed', { error: errorMessage });
-      const failedState: CrawlingConfigUpdateState = {
-        ...prevState,
-        lastCheckedAt: now,
-        lastError: errorMessage,
-      };
-      await this.writeState(failedState);
-      return failedState;
+      return this.updateLock.withLock(async () => {
+        const failedState: CrawlingConfigUpdateState = {
+          ...(await this.readState()),
+          lastCheckedAt: now,
+          lastError: errorMessage,
+        };
+        await this.writeState(failedState);
+        return failedState;
+      });
     }
   }
 
@@ -321,6 +349,7 @@ export class CrawlingConfigUpdateService {
       const response = await fetch(API.CRAWLING_CONFIGS_RAW_URL, {
         method: 'GET',
         credentials: 'omit',
+        redirect: 'error',
         cache: 'no-cache',
         headers: etag ? { 'If-None-Match': etag } : undefined,
         signal: controller.signal,

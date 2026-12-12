@@ -38,13 +38,14 @@ function createMockContext(overrides: Partial<HandlerContext> = {}): HandlerCont
       startTask: vi.fn().mockResolvedValue(undefined),
       completeTask: vi.fn(),
       failTask: vi.fn(),
+      getAbortSignal: vi.fn().mockReturnValue(new AbortController().signal),
       getTask: vi
         .fn()
         .mockReturnValue({ id: 'task_config_123', type: 'config', status: 'running' }),
       recoverInterruptedTask: vi.fn(),
     },
     settingsStore: {
-      getSettings: vi.fn().mockResolvedValue({}),
+      getSettings: vi.fn().mockResolvedValue({ crawlingConfigs: [] }),
       saveSettings: vi.fn().mockResolvedValue(undefined),
     },
     ...overrides,
@@ -93,36 +94,7 @@ describe('config-generation handler', () => {
   });
 
   describe('handleConfigGenerationCompleted', () => {
-    it('should complete task on success', async () => {
-      const message = {
-        type: 'CONFIG_GENERATION_COMPLETED' as const,
-        payload: {
-          taskId: 'task_config_123',
-          success: true,
-        },
-      };
-
-      const result = await handleConfigGenerationCompleted(message, context);
-
-      expect(result).toEqual({ success: true });
-      expect(context.taskManager.completeTask).toHaveBeenCalledWith('task_config_123', {
-        tokensUsed: 0,
-        commentsCount: 0,
-      });
-    });
-
-    it('should include configDomain on completion when task has platform or url', async () => {
-      vi.mocked(context.taskManager.getTask).mockReturnValue({
-        id: 'task_config_123',
-        type: 'config',
-        status: 'running',
-        url: 'https://news.example.com/item/1',
-        platform: 'news.example.com',
-        progress: 60,
-        startTime: Date.now(),
-        tokensUsed: 0,
-      });
-
+    it('rejects a late success without a background rule snapshot after restart', async () => {
       const result = await handleConfigGenerationCompleted(
         {
           type: 'CONFIG_GENERATION_COMPLETED',
@@ -130,13 +102,9 @@ describe('config-generation handler', () => {
         },
         context,
       );
-
-      expect(result).toEqual({ success: true });
-      expect(context.taskManager.completeTask).toHaveBeenCalledWith('task_config_123', {
-        tokensUsed: 0,
-        commentsCount: 0,
-        configDomain: 'news.example.com',
-      });
+      expect(result).toEqual({ success: false });
+      expect(context.taskManager.completeTask).not.toHaveBeenCalled();
+      expect(context.taskManager.failTask).toHaveBeenCalledOnce();
     });
 
     it('should fail task on error', async () => {

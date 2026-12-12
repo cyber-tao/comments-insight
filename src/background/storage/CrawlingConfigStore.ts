@@ -1,7 +1,11 @@
 import { CrawlingConfig } from '../../types';
 import { Logger } from '../../utils/logger';
 import { ExtensionError, ErrorCode } from '../../utils/errors';
-import { resolveCrawlingConfigLastUpdated } from '@/utils/crawling-config';
+import {
+  crawlingConfigsFingerprint,
+  resolveCrawlingConfigLastUpdated,
+} from '@/utils/crawling-config';
+import { findMatchingDomain } from '@/utils/domain-match';
 import type { SettingsStore } from './SettingsStore';
 
 export class CrawlingConfigStore {
@@ -15,22 +19,7 @@ export class CrawlingConfigStore {
     try {
       const settings = await this.settingsStore.getSettings();
       const configs = settings.crawlingConfigs || [];
-      const normalizedDomain = this.normalizeCrawlingDomain(domain);
-
-      const exact = configs.find(
-        (c) => this.normalizeCrawlingDomain(c.domain) === normalizedDomain,
-      );
-      if (exact) return exact;
-
-      const matches = configs.filter((c) => {
-        const configDomain = this.normalizeCrawlingDomain(c.domain);
-        return normalizedDomain === configDomain || normalizedDomain.endsWith(`.${configDomain}`);
-      });
-      if (matches.length > 0) {
-        return matches.sort((a, b) => b.domain.length - a.domain.length)[0];
-      }
-
-      return null;
+      return findMatchingDomain(domain, configs) ?? null;
     } catch (error) {
       Logger.warn('[CrawlingConfigStore] Failed to get crawling config', { error });
       if (error instanceof ExtensionError) {
@@ -42,7 +31,10 @@ export class CrawlingConfigStore {
     }
   }
 
-  async saveCrawlingConfig(config: CrawlingConfig): Promise<void> {
+  async saveCrawlingConfig(
+    config: CrawlingConfig,
+    options: { signal?: AbortSignal; expectedRuleFingerprint?: string; onCommit?: () => void } = {},
+  ): Promise<void> {
     try {
       const normalizedDomain = this.normalizeCrawlingDomain(config.domain);
       await this.settingsStore.updateCrawlingConfigs((configs) => {
@@ -50,6 +42,18 @@ export class CrawlingConfigStore {
           (current) => this.normalizeCrawlingDomain(current.domain) === normalizedDomain,
         );
         const existing = index >= 0 ? configs[index] : undefined;
+        if (
+          options.expectedRuleFingerprint !== undefined &&
+          options.expectedRuleFingerprint !== crawlingConfigsFingerprint(existing ? [existing] : [])
+        ) {
+          throw new ExtensionError(
+            ErrorCode.VALIDATION_ERROR,
+            'Crawling rule changed during generation',
+            {
+              messageKey: 'options.settingsConflict',
+            },
+          );
+        }
         const incomingConfig: CrawlingConfig = {
           ...config,
           domain: normalizedDomain,
@@ -67,9 +71,11 @@ export class CrawlingConfigStore {
           configs.push(normalizedConfig);
         }
         return configs;
-      });
+      }, options);
       Logger.info('[CrawlingConfigStore] Crawling config saved', { domain: normalizedDomain });
     } catch (error) {
+      options.signal?.throwIfAborted();
+      if (error instanceof ExtensionError) throw error;
       Logger.error('[CrawlingConfigStore] Failed to save crawling config', { error });
       throw new ExtensionError(ErrorCode.STORAGE_WRITE_ERROR, 'Failed to save crawling config');
     }

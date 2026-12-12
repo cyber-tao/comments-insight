@@ -5,6 +5,8 @@ import {
   EXTRACTION_PROGRESS,
   CONFIG_GENERATION_PROGRESS,
   MESSAGES,
+  TIMING,
+  DOM_ANALYSIS_DEFAULTS,
   AI,
   DOM,
   LIMITS,
@@ -15,19 +17,87 @@ import {
   PROMPT_GENERATE_CRAWLING_META_CONFIG,
 } from '../prompts';
 import { sendMessage } from '@/utils/chrome-message';
-import { getCurrentHostname } from '@/utils/url';
+import { findMatchingDomain } from '@/utils/domain-match';
+import type { PageController } from '../PageController';
+import { getCurrentHostname, extractDomain } from '@/utils/url';
 import { DOMSimplifier } from '../DOMSimplifier';
 import { Tokenizer } from '@/utils/tokenizer';
 import { ContentAIService } from '../ContentAIService';
 import { querySelectorDeep } from '@/utils/dom-query';
 import { findElementByRule, findElementsByRule, readField } from '../utils/selector-rule';
-import { checkAborted } from '../utils/abort';
+import { checkAborted, abortableDelay } from '../utils/abort';
 
 export type ConfigGenerationCallback = (progress: number, message: string) => void;
 type MetaConfigSubset = Pick<CrawlingConfig, 'videoTime' | 'postContent'>;
 
 export class AIConfigGenerator {
-  constructor(private aiService: ContentAIService) {}
+  constructor(
+    private readonly aiService: ContentAIService,
+    private readonly taskId: string,
+  ) {}
+
+  async generateConfig(
+    pageController: PageController,
+    onProgress?: ConfigGenerationCallback,
+    signal?: AbortSignal,
+  ): Promise<CrawlingConfig | null> {
+    Logger.info('[AIConfigGenerator] Starting manual config generation');
+    onProgress?.(EXTRACTION_PROGRESS.AI_ANALYZING, 'Initializing configuration generator...');
+    checkAborted(signal);
+
+    const hostname = getCurrentHostname();
+    let domConfig = DOM_ANALYSIS_DEFAULTS;
+    let aiTimeout = AI.DEFAULT_TIMEOUT;
+    let tokenBudget =
+      AI.DEFAULT_CONTEXT_WINDOW - AI.DEFAULT_MAX_OUTPUT_TOKENS - AI.INPUT_TOKEN_BUFFER;
+
+    try {
+      const resp = await sendMessage<{ settings: Settings }>({ type: MESSAGES.GET_SETTINGS });
+      if (resp?.settings?.aiModel) {
+        const model = resp.settings.aiModel;
+        tokenBudget =
+          model.contextWindowSize -
+          (model.maxOutputTokens ?? AI.DEFAULT_MAX_OUTPUT_TOKENS) -
+          AI.INPUT_TOKEN_BUFFER;
+      }
+      if (resp?.settings?.domAnalysisConfig) {
+        domConfig = resp.settings.domAnalysisConfig;
+      }
+      if (typeof resp?.settings?.aiTimeout === 'number' && resp.settings.aiTimeout > 0) {
+        aiTimeout = resp.settings.aiTimeout;
+      }
+    } catch (e) {
+      Logger.warn('[AIConfigGenerator] Failed to load settings, using defaults', { error: e });
+    }
+
+    onProgress?.(
+      EXTRACTION_PROGRESS.CONFIG_ANALYZING,
+      'Scrolling to load dynamically rendered content...',
+    );
+
+    await pageController.scrollToBottom(signal);
+    await abortableDelay(TIMING.SCROLL_DELAY_MS, signal);
+
+    const detectMaxNodes = Math.max(
+      DOM.DETECT_MAX_NODES_BASE,
+      domConfig.maxDepth * DOM.DETECT_MAX_NODES_FACTOR,
+    );
+
+    const config = await this.generateIntelligentConfig(
+      hostname,
+      domConfig,
+      detectMaxNodes,
+      onProgress,
+      signal,
+      aiTimeout,
+      tokenBudget,
+    );
+    checkAborted(signal);
+    if (!config) return null;
+    const domain = extractDomain(hostname);
+    const now = Date.now();
+    return { ...config, domain, id: domain + '_' + now, lastUpdated: now };
+  }
 
   async detectCommentSection(
     maxDepth: number,
@@ -46,34 +116,13 @@ export class AIConfigGenerator {
           type: MESSAGES.GET_SETTINGS,
         });
         const selectorCache = settingsResp?.settings?.selectorCache || [];
-        const cached = selectorCache.find((item) => item.domain === hostname);
-
-        if (cached && cached.selectors && cached.selectors.commentContainer) {
-          const selector = cached.selectors.commentContainer;
-          const element = document.querySelector(selector);
-          if (element) {
-            Logger.info('[AIConfigGenerator] Using cached selector', { selector });
-            return selector;
-          } else {
-            Logger.warn('[AIConfigGenerator] Cached selector invalid (element not found)', {
-              selector,
-            });
-          }
-        }
-
-        const cacheMap: Record<string, string> = {};
-        for (const item of selectorCache) {
-          if (item.domain && item.selectors?.commentContainer) {
-            cacheMap[item.domain] = item.selectors.commentContainer;
-          }
-        }
-        const heuristicSelector = this.checkHeuristics(hostname, cacheMap);
-        if (heuristicSelector) {
-          Logger.info('[AIConfigGenerator] Using cached heuristic selector', {
-            selector: heuristicSelector,
-          });
-          return heuristicSelector;
-        }
+        const cached = findMatchingDomain(hostname, selectorCache, (entry) =>
+          Boolean(
+            entry.selectors.commentContainer &&
+            querySelectorDeep(document, entry.selectors.commentContainer, { signal }),
+          ),
+        );
+        if (cached) return cached.selectors.commentContainer;
       } catch (err) {
         Logger.warn('[AIConfigGenerator] Failed to check cache', { error: err });
       }
@@ -86,15 +135,15 @@ export class AIConfigGenerator {
           DOM.DETECT_MIN_DEPTH,
           Math.floor(maxDepth * DOM.DETECT_SHALLOW_DEPTH_RATIO),
         ), // Use shallower depth for detection
-        includeText: true,
+        includeText: false,
+        ruleSample: true,
         maxNodes: maxNodes,
       });
 
       const domStr = simplifier.nodeToString(simplifiedBody);
 
       const part1 = PROMPT_DETECT_COMMENTS_SECTION;
-      const part2 =
-        '\n\nIMPORTANT: Return JSON with a "selectors" object containing "commentContainer".\nExample: { "selectors": { "commentContainer": "#comments" }, "confidence": 1.0 }\n\nDOM Structure:\n';
+      const part2 = '\n\nDOM Structure:\n';
       const part3 = '```html\n';
       const part4 = domStr; // We will chunk this
       const part5 = '\n```';
@@ -126,14 +175,17 @@ export class AIConfigGenerator {
           }>(
             {
               type: MESSAGES.AI_ANALYZE_STRUCTURE,
-              payload: { prompt },
+              payload: { prompt, taskId: this.taskId },
             },
             signal,
             timeoutMs,
           );
 
-          if (response?.data?.selectors?.commentContainer) {
-            const conf = response.data.confidence || AI.DEFAULT_CONFIDENCE;
+          if (
+            response?.data?.selectors?.commentContainer &&
+            querySelectorDeep(document, response.data.selectors.commentContainer, { signal })
+          ) {
+            const conf = response.data.confidence ?? AI.DEFAULT_CONFIDENCE;
             Logger.info(`[AIConfigGenerator] Candidate found in chunk ${i + 1}`, {
               selector: response.data.selectors.commentContainer,
               confidence: conf,
@@ -173,9 +225,9 @@ export class AIConfigGenerator {
     domConfig: { maxDepth: number },
     detectMaxNodes: number,
     onProgress?: ConfigGenerationCallback,
-    knownSectionSelector?: string | null,
     signal?: AbortSignal,
     timeoutMs: number = AI.DEFAULT_TIMEOUT,
+    tokenBudget = AI.DEFAULT_CONTEXT_WINDOW - AI.DEFAULT_MAX_OUTPUT_TOKENS - AI.INPUT_TOKEN_BUFFER,
   ): Promise<CrawlingConfig | null> {
     Logger.info('[AIConfigGenerator] Starting intelligent config generation');
     onProgress?.(EXTRACTION_PROGRESS.CONFIG_ANALYZING, 'Analyzing page macro structure...');
@@ -190,14 +242,15 @@ export class AIConfigGenerator {
           DOM.DETECT_MIN_DEPTH,
           Math.floor(domConfig.maxDepth * DOM.DETECT_SHALLOW_DEPTH_RATIO),
         ),
-        includeText: true,
+        includeText: false,
+        ruleSample: true,
         maxNodes: detectMaxNodes,
       });
       const shallowDomStr = simplifier.nodeToString(shallowSimplified);
 
       const metaPrompt =
         PROMPT_GENERATE_CRAWLING_META_CONFIG +
-        `\n\nPage URL: ${window.location.href}\nDomain: ${hostname}\n\nDOM Structure:\n\`\`\`html\n${shallowDomStr}\n\`\`\``;
+        `\n\nDomain: ${hostname}\n\nDOM Structure:\n\`\`\`html\n${shallowDomStr}\n\`\`\``;
 
       onProgress?.(
         EXTRACTION_PROGRESS.CONFIG_ANALYZING + CONFIG_GENERATION_PROGRESS.STEPS.META_CONFIG,
@@ -209,7 +262,7 @@ export class AIConfigGenerator {
       }>(
         {
           type: MESSAGES.GENERATE_CRAWLING_CONFIG,
-          payload: { prompt: metaPrompt },
+          payload: { prompt: metaPrompt, taskId: this.taskId },
         },
         signal,
         timeoutMs,
@@ -220,27 +273,23 @@ export class AIConfigGenerator {
         Logger.info('[AIConfigGenerator] Obtained meta config', { metaConfig });
       }
     } catch (err) {
+      if (err instanceof ExtensionError && err.code === ErrorCode.INVALID_CONFIG) throw err;
       Logger.warn('[AIConfigGenerator] Failed to generate meta config, ignoring', { error: err });
     }
 
-    // Phase 2: Detecting Section Selector if missing
-    let sectionSelector = knownSectionSelector;
-    if (!sectionSelector) {
-      onProgress?.(
-        EXTRACTION_PROGRESS.CONFIG_ANALYZING + CONFIG_GENERATION_PROGRESS.STEPS.LOCATING_SECTION,
-        'Locating primary comment section...',
-      );
-      const tokenChunks =
-        AI.DEFAULT_CONTEXT_WINDOW - AI.DEFAULT_MAX_OUTPUT_TOKENS - AI.INPUT_TOKEN_BUFFER;
-      sectionSelector = await this.detectCommentSection(
-        domConfig.maxDepth,
-        detectMaxNodes,
-        tokenChunks,
-        signal,
-        timeoutMs,
-      );
-    }
-
+    checkAborted(signal);
+    onProgress?.(
+      EXTRACTION_PROGRESS.CONFIG_ANALYZING + CONFIG_GENERATION_PROGRESS.STEPS.LOCATING_SECTION,
+      'Locating primary comment section...',
+    );
+    const sectionSelector = await this.detectCommentSection(
+      domConfig.maxDepth,
+      detectMaxNodes,
+      tokenBudget,
+      signal,
+      timeoutMs,
+    );
+    checkAborted(signal);
     if (!sectionSelector) {
       throw new ExtensionError(ErrorCode.DOM_ANALYSIS_FAILED, 'Could not detect comment container');
     }
@@ -260,7 +309,8 @@ export class AIConfigGenerator {
     );
     const deepSimplified = simplifier.simplifyElement(sectionElement, {
       maxDepth: domConfig.maxDepth,
-      includeText: true,
+      includeText: false,
+      ruleSample: true,
       maxNodes: DOM.SIMPLIFY_MAX_NODES,
     });
     let deepDomStr = simplifier.nodeToString(deepSimplified);
@@ -278,7 +328,7 @@ export class AIConfigGenerator {
 
     const prompt =
       PROMPT_GENERATE_CRAWLING_CONFIG +
-      `\n\nPage URL: ${window.location.href}\nDomain: ${hostname}\n\nDOM Structure (Container: ${sectionSelector}):\n\`\`\`html\n${deepDomStr}\n\`\`\``;
+      `\n\nDomain: ${hostname}\n\nComment container DOM structure:\n\`\`\`html\n${deepDomStr}\n\`\`\``;
 
     onProgress?.(
       EXTRACTION_PROGRESS.CONFIG_ANALYZING + CONFIG_GENERATION_PROGRESS.STEPS.GENERATING_FIELDS,
@@ -287,7 +337,7 @@ export class AIConfigGenerator {
     const response = await this.aiService.callAI<{ config?: CrawlingConfig; error?: string }>(
       {
         type: MESSAGES.GENERATE_CRAWLING_CONFIG,
-        payload: { prompt },
+        payload: { prompt, taskId: this.taskId },
       },
       signal,
       timeoutMs,
@@ -377,23 +427,6 @@ export class AIConfigGenerator {
     });
   }
 
-  private checkHeuristics(hostname: string, selectorCache?: Record<string, string>): string | null {
-    if (!selectorCache) return null;
-
-    const cached = selectorCache[hostname];
-    if (cached && document.querySelector(cached)) {
-      return cached;
-    }
-
-    for (const [domain, selector] of Object.entries(selectorCache)) {
-      if (hostname.endsWith(domain) && document.querySelector(selector)) {
-        return selector;
-      }
-    }
-
-    return null;
-  }
-
   private extractTruncatedReplySample(
     sectionElement: Element,
     simplifier: DOMSimplifier,
@@ -418,7 +451,8 @@ export class AIConfigGenerator {
 
       const simplified = simplifier.simplifyElement(targetEl, {
         maxDepth: Math.min(maxDepth, 12),
-        includeText: true,
+        includeText: false,
+        ruleSample: true,
         maxNodes: 300,
       });
       const sampleStr = simplifier.nodeToString(simplified);

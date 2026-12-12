@@ -80,15 +80,3 @@ export function cleanAndParseJsonObject<T = unknown>(raw: string): T {
     );
   }
 }
-
-export function cleanAndParseJsonArray<T = unknown>(raw: string): T[] {
-  const text = extractJsonRegion(stripCodeFences(raw), '[');
-  try {
-    return JSON.parse(text) as T[];
-  } catch (e) {
-    throw new ExtensionError(
-      ErrorCode.AI_INVALID_RESPONSE,
-      `Failed to parse JSON array: ${e instanceof Error ? e.message : String(e)}`,
-    );
-  }
-}

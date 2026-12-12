@@ -387,7 +387,11 @@ describe('SettingsStore crawling config persistence', () => {
     await new CrawlingConfigStore(store).saveCrawlingConfig(
       createCrawlingConfig('new.example.com'),
     );
-    await store.saveSettings({ theme: 'dark', aiModel: { model: 'new-model' } });
+    await store.saveSettings(
+      { theme: 'dark', aiModel: { model: 'new-model' } },
+      undefined,
+      snapshot.aiModel.apiUrl,
+    );
     await store.saveSettings({ aiModel: { maxOutputTokens: 512 } });
     await expect(
       store.saveSettings(
@@ -405,19 +409,93 @@ describe('SettingsStore crawling config persistence', () => {
     const storage = useInMemorySettingsStorage();
     const store = new SettingsStore(createEncryptionServiceMock());
     const bundled = DEFAULT_SETTINGS.crawlingConfigs[0];
-    await store.updateFieldValidation(bundled.domain, { item: 'success' });
+    await store.updateFieldValidation(
+      bundled.domain,
+      { item: 'success' },
+      crawlingConfigsFingerprint([bundled]),
+    );
     expect((storage.read() as Settings).crawlingConfigs).toEqual([]);
+    expect((await store.getSettings()).crawlingConfigs[0].fieldValidation).toEqual({
+      item: 'success',
+    });
+    expect(JSON.parse(await store.exportSettings())).not.toHaveProperty(
+      'crawlingConfigValidationFingerprints',
+    );
     const original = bundled.item.selector;
     try {
       bundled.item.selector = '.updated-bundled-selector';
       const latest = await new SettingsStore(createEncryptionServiceMock()).getSettings();
       expect(latest.crawlingConfigs[0]).toMatchObject({
         item: { selector: '.updated-bundled-selector' },
-        fieldValidation: { item: 'success' },
       });
+      expect(latest.crawlingConfigs[0].fieldValidation).toBeUndefined();
     } finally {
       bundled.item.selector = original;
     }
+  });
+
+  it('rejects duplicate normalized domains before writing', async () => {
+    useInMemorySettingsStorage();
+    const store = new SettingsStore(createEncryptionServiceMock());
+    const configs = [createCrawlingConfig('site.test'), createCrawlingConfig(' SITE.test ')];
+    await expect(store.saveSettings({ crawlingConfigs: configs })).rejects.toMatchObject({
+      code: 'VALIDATION_ERROR',
+      details: { messageKey: 'options.crawlingConfigs.duplicateDomain' },
+    });
+    expect(mockStorageSet).not.toHaveBeenCalled();
+  });
+
+  it('drops invalidated and late verification after changes and deletion', async () => {
+    useInMemorySettingsStorage();
+    const store = new SettingsStore(createEncryptionServiceMock());
+    const config = createCrawlingConfig('site.test');
+    const fingerprint = crawlingConfigsFingerprint([config]);
+    await store.saveSettings({ crawlingConfigs: [config] });
+    await store.updateFieldValidation(config.domain, { item: 'success' }, fingerprint);
+    const [validated] = (await store.getSettings()).crawlingConfigs;
+    expect(validated.fieldValidation?.item).toBe('success');
+    const changed = { ...validated, item: { ...validated.item, selector: '.new' } };
+    await store.saveSettings({ crawlingConfigs: [changed] });
+    await store.updateFieldValidation(config.domain, { item: 'failed' }, fingerprint);
+    expect((await store.getSettings()).crawlingConfigs[0].fieldValidation).toBeUndefined();
+    await store.updateFieldValidation(
+      config.domain,
+      { item: 'success' },
+      crawlingConfigsFingerprint([changed]),
+    );
+    await store.saveSettings({ crawlingConfigs: [] });
+    await store.saveSettings({ crawlingConfigs: [changed] });
+    expect((await store.getSettings()).crawlingConfigs[0].fieldValidation).toBeUndefined();
+  });
+
+  it('keeps manual changes when a generated rule is stale or aborted before commit', async () => {
+    useInMemorySettingsStorage();
+    const store = new SettingsStore(createEncryptionServiceMock());
+    const rules = new CrawlingConfigStore(store);
+    const original = createCrawlingConfig('site.test');
+    await rules.saveCrawlingConfig(original);
+    const expectedRuleFingerprint = crawlingConfigsFingerprint([original]);
+    await rules.saveCrawlingConfig(createCrawlingConfig('other.test'));
+    const onCommit = vi.fn();
+    const manual = { ...original, siteName: 'Manual' };
+    await rules.saveCrawlingConfig(manual, { expectedRuleFingerprint, onCommit });
+    expect(onCommit).toHaveBeenCalledOnce();
+    await expect(
+      rules.saveCrawlingConfig(original, { expectedRuleFingerprint, onCommit }),
+    ).rejects.toMatchObject({
+      details: { messageKey: 'options.settingsConflict' },
+    });
+    const controller = new AbortController();
+    const read = mockStorageGet.getMockImplementation()!;
+    mockStorageGet.mockImplementationOnce(read).mockImplementationOnce(async (key: string) => {
+      controller.abort();
+      return read(key);
+    });
+    await expect(
+      rules.saveCrawlingConfig(original, { signal: controller.signal, onCommit }),
+    ).rejects.toMatchObject({ name: 'AbortError' });
+    expect(onCommit).toHaveBeenCalledOnce();
+    expect((await rules.getCrawlingConfig('site.test'))?.siteName).toBe('Manual');
   });
 
   it('migrates v3 validation-only snapshots without losing custom rules or credentials', async () => {
@@ -513,6 +591,45 @@ describe('SettingsStore crawling config persistence', () => {
     expect(persisted.disabledDefaultConfigDomains).toContain(removedDomain);
     const reloaded = await new SettingsStore(createEncryptionServiceMock()).getSettings();
     expect(reloaded.crawlingConfigs.some((config) => config.domain === removedDomain)).toBe(false);
+  });
+
+  it('keeps rule IDs unique across restoring the original domain of a renamed default', async () => {
+    useInMemorySettingsStorage();
+    const store = new SettingsStore(createEncryptionServiceMock());
+    const [bundled, ...rest] = (await store.getSettings()).crawlingConfigs;
+    const renamed = { ...bundled, domain: 'moved.example' };
+    await store.saveSettings({ crawlingConfigs: [renamed, ...rest] });
+    const beforeRestore = (await store.getSettings()).crawlingConfigs;
+    await store.saveSettings({
+      crawlingConfigs: [...beforeRestore, { ...bundled, id: 'imported-original' }],
+    });
+    const read = async () =>
+      (await new SettingsStore(createEncryptionServiceMock()).getSettings()).crawlingConfigs;
+    const rows = await read();
+    const movedId = rows.find((rule) => rule.domain === renamed.domain)!.id;
+    expect(movedId).not.toBe(bundled.id);
+    expect(rows.find((rule) => rule.domain === bundled.domain)?.id).toBe(bundled.id);
+    expect(await read()).toEqual(rows);
+    await store.saveSettings({ crawlingConfigs: rows.filter((rule) => rule.id !== movedId) });
+    expect((await read()).map((rule) => rule.domain)).toEqual(
+      [bundled, ...rest].map((rule) => rule.domain),
+    );
+  });
+
+  it('repairs legacy duplicate IDs without conflicting with existing disambiguated IDs', async () => {
+    const id = 'old-id';
+    const legacy = ['first.test', 'next.test', 'reserved.test'].map((domain) => ({
+      ...createCrawlingConfig(domain),
+      id,
+    }));
+    legacy[2].id = 'rule_next.test';
+    useInMemorySettingsStorage({ crawlingConfigs: legacy });
+    const read = async () =>
+      (await new SettingsStore(createEncryptionServiceMock()).getSettings()).crawlingConfigs;
+    const rows = await read();
+    expect(new Set(rows.map((rule) => rule.id)).size).toBe(rows.length);
+    expect(rows.find((rule) => rule.domain === 'reserved.test')?.id).toBe(legacy[2].id);
+    expect(await read()).toEqual(rows);
   });
 
   it('clears a bundled config tombstone when the config explicitly reappears', async () => {
@@ -771,7 +888,8 @@ describe('SettingsStore endpoint-bound credential patches', () => {
     expect(outcomes.map((outcome) => outcome.status)).toEqual(['fulfilled', 'rejected']);
     expect((storage.read() as Settings).aiModel).toMatchObject({
       apiUrl: secondEndpoint,
-      apiKey: 'enc:first-key',
+      apiKey: '',
+      model: '',
     });
   });
 
@@ -783,6 +901,9 @@ describe('SettingsStore endpoint-bound credential patches', () => {
     await expect(store.saveSettings({ aiModel: { apiKey: 'unbound-key' } })).rejects.toMatchObject({
       code: 'VALIDATION_ERROR',
     });
+    await expect(store.saveSettings({ aiModel: { model: 'unbound-model' } })).rejects.toMatchObject(
+      { code: 'VALIDATION_ERROR' },
+    );
     await store.saveSettings({ aiModel: { maxOutputTokens: 1024 } });
     expect((storage.read() as Settings).aiModel).toMatchObject({
       apiKey: 'enc:first-key',
@@ -830,13 +951,39 @@ describe('SettingsStore endpoint-bound credential patches', () => {
     expect((storage.read() as Settings).aiModel.apiKey).toBe('enc:replacement');
   });
 
-  it('preserves the key when editing the URL and accepts an explicit key for a new endpoint', async () => {
+  it('clears both old fields on endpoint-only import and accepts explicit replacements', async () => {
+    useInMemorySettingsStorage({
+      aiModel: {
+        ...DEFAULT_SETTINGS.aiModel,
+        apiUrl: firstEndpoint,
+        model: 'old-model',
+        apiKey: 'enc:old-key',
+      },
+    });
+    const store = new SettingsStore(encryption());
+    await store.importSettings(JSON.stringify({ aiModel: { apiUrl: secondEndpoint } }));
+    expect((await store.getSettings()).aiModel).toMatchObject({
+      apiUrl: secondEndpoint,
+      apiKey: '',
+      model: '',
+    });
+    const replacement = { apiUrl: firstEndpoint, model: 'next-model', apiKey: 'next-key' };
+    await store.importSettings(JSON.stringify({ aiModel: replacement }));
+    expect((await store.getSettings()).aiModel).toMatchObject(replacement);
+  });
+
+  it('clears the key and model when editing the URL and accepts an explicit key for a new endpoint', async () => {
     const storage = useInMemorySettingsStorage({
-      aiModel: { ...DEFAULT_SETTINGS.aiModel, apiUrl: firstEndpoint, apiKey: 'enc:first-key' },
+      aiModel: {
+        ...DEFAULT_SETTINGS.aiModel,
+        apiUrl: firstEndpoint,
+        apiKey: 'enc:first-key',
+        model: 'old-model',
+      },
     });
     const store = new SettingsStore(encryption());
     await store.saveSettings({ aiModel: { apiUrl: '' } }, undefined, firstEndpoint);
-    expect((storage.read() as Settings).aiModel.apiKey).toBe('enc:first-key');
+    expect((storage.read() as Settings).aiModel).toMatchObject({ apiKey: '', model: '' });
     await store.saveSettings(
       { aiModel: { apiUrl: secondEndpoint, apiKey: 'second-key' } },
       undefined,

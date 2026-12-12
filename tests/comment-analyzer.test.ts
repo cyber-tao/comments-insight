@@ -31,6 +31,33 @@ const compactConfig = () => mockAIConfig({ contextWindowSize: 8192, maxOutputTok
 const requestTokens = (request: AIRequest) =>
   Tokenizer.estimateTokens(request.prompt) + Tokenizer.estimateTokens(request.systemPrompt || '');
 
+describe('Rendered analysis prompt budget', () => {
+  it('splits repeated data without losing whole threads', async () => {
+    const { analyzer, callAI } = setup();
+    const config = compactConfig();
+    await analyzer.analyzeComments(
+      ['first', 'second'].map((id) => mockComment({ id, content: id + '汉'.repeat(1100) })),
+      config,
+      '{comments_data} {comments_data}',
+    );
+    expect(callAI).toHaveBeenCalledTimes(2);
+    for (const [request] of callAI.mock.calls) {
+      expect(requestTokens(request)).toBeLessThanOrEqual(8192 - 1024 - AI.INPUT_TOKEN_BUFFER);
+    }
+  });
+  it('rejects a single oversized rendered request before any batch is sent', async () => {
+    const { analyzer, callAI } = setup();
+    await expect(
+      analyzer.analyzeComments(
+        [mockComment({ content: 'small' }), mockComment({ content: '汉'.repeat(2500) })],
+        compactConfig(),
+        '{comments_data} {comments_data}',
+      ),
+    ).rejects.toMatchObject({ code: ErrorCode.INVALID_CONFIG });
+    expect(callAI).not.toHaveBeenCalled();
+  });
+});
+
 describe('Dynamic report context budget', () => {
   it('keeps a multi-batch analysis intact while fitting representative comments into one request', async () => {
     const { analyzer, callAI } = setup();

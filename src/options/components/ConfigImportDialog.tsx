@@ -1,17 +1,18 @@
 import React from 'react';
 import { useTranslation } from 'react-i18next';
-import { CrawlingConfig, FieldSelector, SelectorRule } from '../../types';
+import type { CrawlingConfig, SelectorRule } from '../../types';
+import { getCrawlingConfigMergeFieldValue } from '@/utils/crawling-config-sync';
 import { ModalDialog } from '@/components/ModalDialog';
-import { ConflictItem, MERGE_FIELDS, MergeChoice, MergeField } from '../types/configImport';
-
-export { MERGE_FIELDS };
-export type { ConflictItem, MergeChoice, MergeField };
+import type { ConflictItem, MergeChoice, MergeField } from '../types/configImport';
 
 interface ConfigImportDialogProps {
   isOpen: boolean;
   isRemoteSync: boolean;
   importFileName: string;
   importError: string | null;
+  saveError: string | null;
+  saving: boolean;
+  onCompareLatest?: () => void;
   importAdditions: CrawlingConfig[];
   importConflicts: ConflictItem[];
   onClose: () => void;
@@ -25,6 +26,9 @@ export const ConfigImportDialog: React.FC<ConfigImportDialogProps> = ({
   isRemoteSync,
   importFileName,
   importError,
+  saveError,
+  saving,
+  onCompareLatest,
   importAdditions,
   importConflicts,
   onClose,
@@ -39,62 +43,17 @@ export const ConfigImportDialog: React.FC<ConfigImportDialogProps> = ({
 
   const importHasChanges = importAdditions.length > 0 || importConflicts.length > 0;
 
-  const findField = (fields: FieldSelector[] | undefined, name: string): FieldSelector | null => {
-    return fields?.find((f) => f.name === name) || null;
-  };
-
-  const formatRule = (rule?: SelectorRule): string => {
-    if (!rule) return '';
-    return `${rule.type}:${rule.selector}`;
-  };
-
-  const formatFieldSelector = (fs: FieldSelector | null): string => {
-    if (!fs) return '';
-    const attr = fs.attribute ? `@${fs.attribute}` : '';
-    return `${formatRule(fs.rule)}${attr}`;
-  };
+  const formatRule = (rule: SelectorRule): string => `${rule.type}:${rule.selector}`;
 
   const formatFieldValue = (config: CrawlingConfig, field: MergeField): string => {
-    switch (field) {
-      case 'siteName':
-        return config.siteName || '';
-      case 'container':
-        return formatRule(config.container);
-      case 'item':
-        return formatRule(config.item);
-      case 'loadMoreBtn':
-        return formatRule(config.loadMoreBtn);
-      case 'fieldUsername':
-        return formatFieldSelector(findField(config.fields, 'username'));
-      case 'fieldContent':
-        return formatFieldSelector(findField(config.fields, 'content'));
-      case 'fieldTimestamp':
-        return formatFieldSelector(findField(config.fields, 'timestamp'));
-      case 'fieldLikes':
-        return formatFieldSelector(findField(config.fields, 'likes'));
-      case 'repliesContainer':
-        return formatRule(config.replies?.container);
-      case 'repliesItem':
-        return formatRule(config.replies?.item);
-      case 'repliesFieldUsername':
-        return formatFieldSelector(findField(config.replies?.fields, 'username'));
-      case 'repliesFieldContent':
-        return formatFieldSelector(findField(config.replies?.fields, 'content'));
-      case 'repliesFieldTimestamp':
-        return formatFieldSelector(findField(config.replies?.fields, 'timestamp'));
-      case 'repliesFieldLikes':
-        return formatFieldSelector(findField(config.replies?.fields, 'likes'));
-      case 'repliesExpandBtn':
-        return formatRule(config.replies?.expandBtn);
-      case 'videoTime':
-        return formatRule(config.videoTime);
-      case 'postContent':
-        return formatRule(config.postContent);
-      case 'postTime':
-        return formatRule(config.postTime);
-      default:
-        return '';
+    const value = getCrawlingConfigMergeFieldValue(config, field);
+    if (!value) return '';
+    if (typeof value === 'string') return value;
+    if ('rule' in value) {
+      const attribute = value.attribute ? `@${value.attribute}` : '';
+      return `${formatRule(value.rule)}${attribute}`;
     }
+    return formatRule(value);
   };
 
   const getFieldLabel = (field: MergeField) => {
@@ -143,7 +102,10 @@ export const ConfigImportDialog: React.FC<ConfigImportDialogProps> = ({
   return (
     <ModalDialog
       open={true}
-      onClose={onClose}
+      closedBy={saving ? 'none' : 'any'}
+      onClose={() => {
+        if (!saving) onClose();
+      }}
       ariaLabelledBy={titleId}
       className="w-full max-w-5xl overflow-hidden"
     >
@@ -168,6 +130,7 @@ export const ConfigImportDialog: React.FC<ConfigImportDialogProps> = ({
           <button
             type="button"
             onClick={onClose}
+            disabled={saving}
             className="hover:opacity-80 transition-opacity"
             style={{ color: 'var(--text-muted)' }}
             aria-label={t('common.cancel')}
@@ -186,7 +149,7 @@ export const ConfigImportDialog: React.FC<ConfigImportDialogProps> = ({
           </div>
         )}
         {!importError && (importConflicts.length > 0 || importAdditions.length > 0) && (
-          <div className="space-y-4 flex-1 overflow-y-auto pr-1">
+          <fieldset disabled={saving} className="space-y-4 flex-1 overflow-y-auto pr-1">
             {importAdditions.length > 0 && (
               <div className="border rounded p-4" style={{ borderColor: 'var(--border-primary)' }}>
                 <div
@@ -416,24 +379,40 @@ export const ConfigImportDialog: React.FC<ConfigImportDialogProps> = ({
                 </div>
               </div>
             )}
-          </div>
+          </fieldset>
+        )}
+        {saveError && (
+          <p role="alert" className="mt-3 text-sm" style={{ color: 'var(--accent-danger)' }}>
+            {saveError}
+          </p>
         )}
         <div className="mt-5 flex justify-end gap-2.5 shrink-0">
           <button
             type="button"
             onClick={onClose}
+            disabled={saving}
             className="theme-button-secondary px-4 py-2 text-sm"
           >
             {t('common.cancel')}
           </button>
-          <button
-            type="button"
-            onClick={() => onApply(importConflicts)}
-            className="theme-button-primary px-4 py-2 text-sm disabled:opacity-50"
-            disabled={!!importError || !importHasChanges}
-          >
-            {t('options.crawlingConfigs.importApply')}
-          </button>
+          {onCompareLatest ? (
+            <button
+              type="button"
+              className="theme-button-primary px-4 py-2 text-sm"
+              onClick={onCompareLatest}
+            >
+              {t('options.crawlingConfigs.compareLatest')}
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => onApply(importConflicts)}
+              className="theme-button-primary px-4 py-2 text-sm disabled:opacity-50"
+              disabled={saving || !!importError || !importHasChanges}
+            >
+              {saving ? t('options.saving') : t('options.crawlingConfigs.importApply')}
+            </button>
+          )}
         </div>
       </div>
     </ModalDialog>

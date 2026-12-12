@@ -24,7 +24,6 @@ export const REGEX = {
   MD_CODE_JSON_START: /```json\n?/g,
   MD_CODE_ANY_END: /```\n?/g,
   THINK_TAGS: /<think>[\s\S]*?<\/think>/gi,
-  LIKES_SANITIZE: /[^0-9KMkm.]/g,
 };
 
 export const LIKES = {

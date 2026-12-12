@@ -1,4 +1,5 @@
 import { MESSAGES, TEXT, AI, TIMEOUT } from '@/config/constants';
+import type { HistorySummary } from '@/types/messages';
 import type {
   AIProtocol,
   Comment,
@@ -87,7 +88,7 @@ interface ExportSettingsResponse {
 }
 
 interface StartAnalysisParams {
-  comments: Comment[];
+  comments?: Comment[];
   historyId?: string;
   metadata?: {
     platform?: string;
@@ -183,6 +184,14 @@ export const ExtensionAPI = {
       payload: { url },
     });
     return response?.item ?? null;
+  },
+
+  async getHistorySummaryByUrl(url: string): Promise<HistorySummary | null> {
+    const { item } = await sendMessageOrThrow<{ item: HistorySummary | null }>({
+      type: MESSAGES.GET_HISTORY_BY_URL,
+      payload: { url, metadataOnly: true },
+    });
+    return item;
   },
 
   async getHistoryMetadataPage(
@@ -285,15 +294,19 @@ export const ExtensionAPI = {
   },
 
   async checkCrawlingConfigUpdates(force = false): Promise<CrawlingConfigUpdateState | null> {
-    const response = await sendMessageOrThrow<CrawlingConfigUpdateStateResponse>({
-      type: MESSAGES.CHECK_CRAWLING_CONFIG_UPDATES,
-      payload: { force },
-    });
+    const response = await sendMessageOrThrow<CrawlingConfigUpdateStateResponse>(
+      {
+        type: MESSAGES.CHECK_CRAWLING_CONFIG_UPDATES,
+        payload: { force },
+      },
+      { timeoutMs: 2 * TIMEOUT.CONFIG_UPDATE_CHECK_MS + TIMEOUT.MESSAGE_OVERHEAD_MS },
+    );
     return response?.state ?? null;
   },
 
   async dismissCrawlingConfigUpdate(options?: {
     dismissRemaining?: boolean;
+    expectedRemoteFingerprint?: string;
   }): Promise<CrawlingConfigUpdateState | null> {
     const response = await sendMessageOrThrow<CrawlingConfigUpdateStateResponse>({
       type: MESSAGES.DISMISS_CRAWLING_CONFIG_UPDATE,
@@ -328,10 +341,13 @@ export const ExtensionAPI = {
     apiKey: string,
     protocol: AIProtocol = AI.DEFAULT_PROTOCOL,
   ): Promise<string[]> {
-    const response = await sendMessageOrThrow<GetAvailableModelsResponse>({
-      type: MESSAGES.GET_AVAILABLE_MODELS,
-      payload: { apiUrl, apiKey, protocol },
-    });
+    const response = await sendMessageOrThrow<GetAvailableModelsResponse>(
+      {
+        type: MESSAGES.GET_AVAILABLE_MODELS,
+        payload: { apiUrl, apiKey, protocol },
+      },
+      { timeoutMs: TIMEOUT.AVAILABLE_MODELS_FETCH_MS + TIMEOUT.MESSAGE_OVERHEAD_MS },
+    );
     return response?.models ?? [];
   },
 

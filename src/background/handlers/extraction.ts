@@ -3,7 +3,6 @@ import { HandlerContext } from './types';
 import { Logger } from '@/utils/logger';
 import { ExtensionError, ErrorCode } from '@/utils/errors';
 import i18n from '@/utils/i18n';
-import { isSameSourcePage } from '@/utils/source-page';
 import { MESSAGES, EXTRACTION_DEFAULTS, ANALYSIS_FORMAT, TIMEOUT, TEXT } from '@/config/constants';
 import { DataNormalizer } from '@/background/ai/DataNormalizer';
 import { getDomain } from '@/utils/url';
@@ -102,12 +101,9 @@ export async function handleExtractionCompleted(
     return { success: false };
   }
   const { taskId, success, comments, postInfo, error, errorKey } = payload;
-  const task = resolveRunningCompletionTask(taskId, context, 'extraction');
+  const task = resolveRunningCompletionTask(taskId, context, 'extraction', postInfo?.url);
 
-  if (
-    !task ||
-    (task.tabId !== undefined && postInfo?.url && !isSameSourcePage(postInfo.url, task.url))
-  ) {
+  if (!task) {
     return { success: false };
   }
   const taskSignal = context.taskManager.getAbortSignal?.(taskId);

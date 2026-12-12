@@ -1,10 +1,9 @@
 import * as React from 'react';
-import { useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { LANGUAGES, UI_LIMITS, THEME } from '@/config/constants';
 import { Settings, SettingsPatch } from '@/types';
 import { changeLanguage } from '@/utils/i18n';
-import { parseFiniteIntegerInput } from '@/utils/number';
+import { IntegerSettingInput } from './IntegerSettingInput';
 import { MonitorIcon, MoonIcon, SunIcon } from '@/components/Icons';
 
 interface BasicSettingsProps {
@@ -19,41 +18,10 @@ export const BasicSettings: React.FC<BasicSettingsProps> = ({
   onThemeChange,
 }) => {
   const { t } = useTranslation();
-  const [maxCommentsDraft, setMaxCommentsDraft] = useState<string | null>(null);
-  const [maxReplyDepthDraft, setMaxReplyDepthDraft] = useState<string | null>(null);
-
   const handleThemeChange = (newTheme: 'light' | 'dark' | 'system') => {
     onSettingsChange({ theme: newTheme });
     onThemeChange?.(newTheme);
   };
-
-  const handleMaxCommentsChange = useCallback(
-    (e: React.ChangeEvent<HTMLInputElement>) => {
-      const raw = e.target.value;
-      const maxComments = parseFiniteIntegerInput(raw);
-      if (maxComments === null) {
-        setMaxCommentsDraft(raw);
-        return;
-      }
-      setMaxCommentsDraft(null);
-      onSettingsChange({ maxComments });
-    },
-    [onSettingsChange],
-  );
-
-  const handleMaxReplyDepthChange = useCallback(
-    (e: React.ChangeEvent<HTMLInputElement>) => {
-      const raw = e.target.value;
-      const maxReplyDepth = parseFiniteIntegerInput(raw);
-      if (maxReplyDepth === null) {
-        setMaxReplyDepthDraft(raw);
-        return;
-      }
-      setMaxReplyDepthDraft(null);
-      onSettingsChange({ maxReplyDepth });
-    },
-    [onSettingsChange],
-  );
 
   return (
     <section className="mb-8 theme-card p-6">
@@ -72,13 +40,10 @@ export const BasicSettings: React.FC<BasicSettingsProps> = ({
         >
           {t('options.maxComments')}
         </label>
-        <input
+        <IntegerSettingInput
           id="maxComments"
-          type="number"
-          value={maxCommentsDraft ?? String(settings.maxComments)}
-          onChange={handleMaxCommentsChange}
-          onBlur={() => setMaxCommentsDraft(null)}
-          className="w-full theme-input tabular-nums"
+          value={settings.maxComments}
+          onChange={(maxComments) => onSettingsChange({ maxComments })}
           min={UI_LIMITS.MAX_COMMENTS_MIN}
           max={UI_LIMITS.MAX_COMMENTS_MAX}
         />
@@ -95,13 +60,10 @@ export const BasicSettings: React.FC<BasicSettingsProps> = ({
         >
           {t('options.maxReplyDepth')}
         </label>
-        <input
+        <IntegerSettingInput
           id="maxReplyDepth"
-          type="number"
-          value={maxReplyDepthDraft ?? String(settings.maxReplyDepth)}
-          onChange={handleMaxReplyDepthChange}
-          onBlur={() => setMaxReplyDepthDraft(null)}
-          className="w-full theme-input tabular-nums"
+          value={settings.maxReplyDepth}
+          onChange={(maxReplyDepth) => onSettingsChange({ maxReplyDepth })}
           min={UI_LIMITS.MAX_REPLY_DEPTH_MIN}
           max={UI_LIMITS.MAX_REPLY_DEPTH_MAX}
         />

@@ -13,41 +13,11 @@ Task:
 2. Identify the container that holds the repeating comment items.
 3. Return a unique CSS selector for this container.
 
-Output JSON format:
-{
-  "sectionSelector": "CSS selector string",
-  "confidence": number (0.0 - 1.0),
-  "reason": "Why you chose this selector"
-}
+Output JSON example:
+{ "selectors": { "commentContainer": "#comments" }, "confidence": 0.9 }
 
+Return exactly the same JSON shape with a CSS selector and a confidence between 0 and 1.
 Note: If there are multiple candidates, prefer the most specific wrapper that contains *all* comments but *excludes* unrelated sidebars/footers.`;
-
-export const PROMPT_EXTRACT_COMMENTS_FROM_HTML = `You are a precise data extraction engine. You will be given a chunk of HTML/Simplified DOM representing a part of a comment section.
-
-Task: Extract all comments, including nested replies, into a structured JSON format.
-
-Input:
-- HTML/DOM Chunk
-
-Output Format (JSON Array of Comment Objects):
-[
-  {
-    "username": "User Name",
-    "content": "The comment text",
-    "timestamp": "Time string (e.g. '2 hours ago', '2023-10-27')",
-    "likes": "Like count (raw string or number, e.g. '1.2k', '5')",
-    "replies": [ ...nested comments... ]
-  },
-  ...
-]
-
-Rules:
-1. **Preserve Hierarchy**: If a comment is visually nested or inside a replies container of another comment, place it in the "replies" array of the parent.
-2. **Text Only**: Extract clear text for content. Remove "Reply", "Share" button texts if possible.
-3. **Missing Data**: If a field (like likes) is missing, use null or "0".
-4. **Accuracy**: Do not hallucinate content. Only extract what is present.
-5. **No Markdown**: Return RAW JSON only.
-6. **Preserve Emoji Images**: If a comment or reply contains inline emoji/emoticon \`<img>\` elements (such as \`<img alt="😂">\`, \`<img alt="[doge]">\`, or \`<img title="...">\`), include their emoji or alt/title text inline in \`"content"\` at the same position (use \`[emoji]\` when an emoji image has no descriptive text attribute). Do not omit emoji-only comments or replies.`;
 
 export const PROMPT_GENERATE_CRAWLING_CONFIG = `You are an expert Web Scraper Configuration Generator.
 Your task is to analyze the provided HTML (Simplified DOM) and generate a **JSON Configuration** directly mapping to the following TypeScript interface.

@@ -1,3 +1,4 @@
+import type { HistorySummary } from '@/types/messages';
 import { Message, HistoryItem } from '@/types';
 import { HandlerContext } from './types';
 import { ExtensionError, ErrorCode } from '@/utils/errors';
@@ -65,13 +66,16 @@ export async function handleGetHistory(
 export async function handleGetHistoryByUrl(
   message: Extract<Message, { type: 'GET_HISTORY_BY_URL' }>,
   context: HandlerContext,
-): Promise<GetHistoryItemResponse> {
+): Promise<GetHistoryItemResponse | { item: HistorySummary | null }> {
   const { url } = message.payload || {};
 
   if (!url) {
     throw new ExtensionError(ErrorCode.VALIDATION_ERROR, 'URL is required');
   }
 
+  if (message.payload.metadataOnly) {
+    return { item: await context.historyStore.getLatestHistorySummaryByUrl(url) };
+  }
   const id = await context.historyStore.getLatestHistoryIdByUrl(url);
   if (!id) {
     return { item: null };

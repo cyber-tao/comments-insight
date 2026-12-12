@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ExtensionAPI } from '../src/utils/extension-api';
-import { MESSAGES, TEXT } from '../src/config/constants';
+import { MESSAGES, TEXT, TIMEOUT } from '../src/config/constants';
 import { ErrorCode, ExtensionError, toExtensionErrorPayload } from '../src/utils/error-types';
 
 const sendMessageMock = vi.hoisted(() => vi.fn());
@@ -19,14 +19,17 @@ describe('ExtensionAPI', () => {
         'anthropic-messages',
       ),
     ).toEqual(['claude-test']);
-    expect(sendMessageMock).toHaveBeenLastCalledWith({
-      type: MESSAGES.GET_AVAILABLE_MODELS,
-      payload: {
-        apiUrl: 'https://api.anthropic.com/v1',
-        apiKey: 'test-key',
-        protocol: 'anthropic-messages',
+    expect(sendMessageMock).toHaveBeenLastCalledWith(
+      {
+        type: MESSAGES.GET_AVAILABLE_MODELS,
+        payload: {
+          apiUrl: 'https://api.anthropic.com/v1',
+          apiKey: 'test-key',
+          protocol: 'anthropic-messages',
+        },
       },
-    });
+      { timeoutMs: TIMEOUT.AVAILABLE_MODELS_FETCH_MS + TIMEOUT.MESSAGE_OVERHEAD_MS },
+    );
   });
   beforeEach(() => {
     vi.clearAllMocks();
@@ -104,6 +107,7 @@ describe('ExtensionAPI', () => {
             protocol: 'openai-chat-completions',
           },
         },
+        { timeoutMs: TIMEOUT.AVAILABLE_MODELS_FETCH_MS + TIMEOUT.MESSAGE_OVERHEAD_MS },
       ],
       // testModel reads settings first to compute the message timeout
       [{ type: MESSAGES.GET_SETTINGS }],
@@ -310,7 +314,10 @@ describe('ExtensionAPI', () => {
 
     expect(sendMessageMock.mock.calls).toEqual([
       [{ type: MESSAGES.GET_CRAWLING_CONFIG_UPDATE_STATE }],
-      [{ type: MESSAGES.CHECK_CRAWLING_CONFIG_UPDATES, payload: { force: true } }],
+      [
+        { type: MESSAGES.CHECK_CRAWLING_CONFIG_UPDATES, payload: { force: true } },
+        { timeoutMs: 2 * TIMEOUT.CONFIG_UPDATE_CHECK_MS + TIMEOUT.MESSAGE_OVERHEAD_MS },
+      ],
       [{ type: MESSAGES.DISMISS_CRAWLING_CONFIG_UPDATE, payload: { dismissRemaining: true } }],
     ]);
   });

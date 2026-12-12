@@ -40,7 +40,6 @@ vi.mock('../src/background/handlers/analysis', () => ({
   handleStartAnalysis: vi.fn().mockResolvedValue({ result: 'analysis' }),
   handleGenerateDynamicReport: vi.fn().mockResolvedValue({ success: true }),
   handleAIAnalyzeStructure: vi.fn().mockResolvedValue({ selector: '.comments' }),
-  handleAIExtractContent: vi.fn().mockResolvedValue({ comments: [] }),
 }));
 
 vi.mock('../src/background/handlers/config-generation', () => ({
@@ -55,7 +54,6 @@ vi.mock('../src/background/handlers/settings', () => ({
   handleImportSettings: vi.fn().mockResolvedValue({ success: true }),
   handleCacheSelector: vi.fn().mockResolvedValue({ success: true }),
   handleGetCrawlingConfig: vi.fn().mockResolvedValue({ config: null }),
-  handleSaveCrawlingConfig: vi.fn().mockResolvedValue({ success: true }),
   handleUpdateFieldValidation: vi.fn().mockResolvedValue({ success: true }),
   handleGetCrawlingConfigUpdateState: vi.fn().mockResolvedValue({
     state: { hasUpdate: false, summary: { addedDomains: [], updatedDomains: [], totalChanges: 0 } },
@@ -92,6 +90,7 @@ vi.mock('../src/background/handlers/misc', () => ({
 // Mock services
 const mockTaskManager = {
   createTask: vi.fn(),
+  getAbortSignal: vi.fn(),
   getTask: vi.fn(),
   startTask: vi.fn(),
 };
@@ -159,7 +158,7 @@ const createUnknownMessage = (type: string): Message => ({ type }) as unknown as
 
 const createMockPort = (): chrome.runtime.Port =>
   ({
-    sender: mockSender,
+    sender: { ...mockSender, documentId: 'doc', url: 'https://example.test/' },
     postMessage: vi.fn(),
   }) as unknown as chrome.runtime.Port;
 
@@ -608,23 +607,130 @@ describe('MessageRouter', () => {
   });
 
   describe('handlePortMessage', () => {
+    let controller: AbortController;
+    beforeEach(() => {
+      controller = new AbortController();
+      mockTaskManager.getAbortSignal.mockReturnValue(controller.signal);
+      mockTaskManager.getTask.mockReturnValue({
+        type: 'config',
+        tabId: 1,
+        sourceDocumentId: 'doc',
+        status: 'running',
+        url: 'https://example.test/',
+      });
+    });
+
+    const replayRequest: PortMessage = {
+      id: 'retry',
+      type: MESSAGES.AI_ANALYZE_STRUCTURE,
+      payload: { taskId: 'task', prompt: 'sample' },
+    };
+    it('rejects retired direct extraction and unbound rule writes', async () => {
+      for (const type of ['AI_EXTRACT_CONTENT', 'SAVE_CRAWLING_CONFIG']) {
+        await expect(
+          router.handleMessage(createUnknownMessage(type), mockSender),
+        ).rejects.toMatchObject({ code: ErrorCode.VALIDATION_ERROR });
+        const port = createMockPort();
+        await router.handlePortMessage(port, createUnknownPortMessage('retired', type));
+        expect(port.postMessage).toHaveBeenCalledWith({
+          id: 'retired',
+          response: { error: expect.objectContaining({ code: ErrorCode.VALIDATION_ERROR }) },
+        });
+      }
+    });
+
+    it('replays a result completed between disconnect and reconnect only for its document', async () => {
+      const handlers = await import('../src/background/handlers/analysis');
+      const analyze = vi.mocked(handlers.handleAIAnalyzeStructure);
+      const answer = { data: { selectors: { commentContainer: '#comments' } } };
+      analyze.mockResolvedValue(answer);
+      const port = createMockPort();
+      const pending = router.handlePortMessage(port, replayRequest);
+      await Promise.resolve();
+      router.handlePortDisconnect(port);
+      await pending;
+      expect(port.postMessage).not.toHaveBeenCalled();
+      const reconnected = createMockPort();
+      await router.handlePortMessage(reconnected, replayRequest);
+      expect(analyze).toHaveBeenCalledOnce();
+      expect(reconnected.postMessage).toHaveBeenCalledWith({ id: 'retry', response: answer });
+      const other = createMockPort();
+      other.sender = { ...other.sender, documentId: 'other' };
+      await router.handlePortMessage(other, replayRequest);
+      expect(other.postMessage).toHaveBeenCalledWith({
+        id: 'retry',
+        response: { error: expect.objectContaining({ code: ErrorCode.TASK_NOT_FOUND }) },
+      });
+      mockTaskManager.getTask.mockReturnValue({
+        type: 'config',
+        tabId: 1,
+        sourceDocumentId: 'other',
+        status: 'running',
+        url: 'https://example.test/',
+      });
+      await router.handlePortMessage(other, replayRequest);
+      expect(analyze).toHaveBeenCalledTimes(2);
+    });
+
+    it.each(['expire', 'request-cancel', 'task-cancel', 'task-end', 'count', 'bytes'] as const)(
+      'evicts completed bridge results on %s',
+      async (reason) => {
+        vi.useFakeTimers();
+        try {
+          const handlers = await import('../src/background/handlers/analysis');
+          const analyze = vi.mocked(handlers.handleAIAnalyzeStructure);
+          analyze.mockResolvedValue({
+            data: {
+              selectors: {
+                commentContainer: reason === 'bytes' ? '大'.repeat(50000) : '#comments',
+              },
+            },
+          });
+          const port = createMockPort();
+          await router.handlePortMessage(port, replayRequest);
+          if (reason === 'expire') await vi.advanceTimersByTimeAsync(10_001);
+          if (reason === 'request-cancel')
+            await router.handlePortMessage(port, { type: PORT_CANCEL_MESSAGE_TYPE, id: 'retry' });
+          if (reason === 'task-cancel') {
+            controller.abort();
+            mockTaskManager.getAbortSignal.mockReturnValue(new AbortController().signal);
+          }
+          if (reason === 'task-end') {
+            mockTaskManager.getTask.mockReturnValueOnce({ status: 'completed' });
+            await router.handleMessage(
+              { type: 'CONFIG_GENERATION_COMPLETED', payload: { taskId: 'task', success: false } },
+              mockSender,
+            );
+          }
+          if (reason === 'count' || reason === 'bytes') {
+            const additional = reason === 'bytes' ? 1 : 24;
+            for (let i = 0; i < additional; i++)
+              await router.handlePortMessage(port, { ...replayRequest, id: String(i) });
+          }
+          analyze.mockClear();
+          await router.handlePortMessage(port, replayRequest);
+          expect(analyze).toHaveBeenCalledOnce();
+        } finally {
+          vi.useRealTimers();
+        }
+      },
+    );
+
     it('deduplicates repeated AI bridge requests by correlation id', async () => {
       const analysisHandlers = await import('../src/background/handlers/analysis');
-      const handleAIExtractContentMock = vi.mocked(analysisHandlers.handleAIExtractContent);
-      handleAIExtractContentMock.mockImplementation(async () => {
+      const handleAIAnalyzeStructureMock = vi.mocked(analysisHandlers.handleAIAnalyzeStructure);
+      handleAIAnalyzeStructureMock.mockImplementation(async () => {
         await Promise.resolve();
         return {
-          comments: [
-            { id: 'c1', username: 'u', content: 'x', likes: 0, timestamp: 't', replies: [] },
-          ],
+          data: { selectors: { commentContainer: '#comments' } },
         };
       });
       const firstPort = createMockPort();
       const secondPort = createMockPort();
       const message: PortMessage = {
         id: 'shared-request-id',
-        type: MESSAGES.AI_EXTRACT_CONTENT,
-        payload: { chunks: ['<div>comment</div>'] },
+        type: MESSAGES.AI_ANALYZE_STRUCTURE,
+        payload: { taskId: 'task', prompt: '<div>comment</div>' },
       };
 
       await Promise.all([
@@ -632,30 +738,26 @@ describe('MessageRouter', () => {
         router.handlePortMessage(secondPort, message),
       ]);
 
-      expect(handleAIExtractContentMock).toHaveBeenCalledTimes(1);
+      expect(handleAIAnalyzeStructureMock).toHaveBeenCalledTimes(1);
       expect(firstPort.postMessage).toHaveBeenCalledWith({
         id: 'shared-request-id',
         response: {
-          comments: [
-            { id: 'c1', username: 'u', content: 'x', likes: 0, timestamp: 't', replies: [] },
-          ],
+          data: { selectors: { commentContainer: '#comments' } },
         },
       });
       expect(secondPort.postMessage).toHaveBeenCalledWith({
         id: 'shared-request-id',
         response: {
-          comments: [
-            { id: 'c1', username: 'u', content: 'x', likes: 0, timestamp: 't', replies: [] },
-          ],
+          data: { selectors: { commentContainer: '#comments' } },
         },
       });
     });
 
     it('aborts the matching background request when the bridge sends cancellation', async () => {
       const analysisHandlers = await import('../src/background/handlers/analysis');
-      const handleAIExtractContentMock = vi.mocked(analysisHandlers.handleAIExtractContent);
+      const handleAIAnalyzeStructureMock = vi.mocked(analysisHandlers.handleAIAnalyzeStructure);
       let requestSignal: AbortSignal | undefined;
-      handleAIExtractContentMock.mockImplementation(
+      handleAIAnalyzeStructureMock.mockImplementation(
         async (_message, context: HandlerContext) =>
           new Promise((_, reject) => {
             requestSignal = context.requestSignal;
@@ -665,8 +767,8 @@ describe('MessageRouter', () => {
       const port = createMockPort();
       const request = {
         id: 'cancelled-request-id',
-        type: MESSAGES.AI_EXTRACT_CONTENT,
-        payload: { chunks: ['<div>comment</div>'] },
+        type: MESSAGES.AI_ANALYZE_STRUCTURE,
+        payload: { taskId: 'task', prompt: '<div>comment</div>' },
       } as PortMessage;
 
       const requestPromise = router.handlePortMessage(port, request);
@@ -695,9 +797,9 @@ describe('MessageRouter', () => {
       vi.useFakeTimers();
       try {
         const analysisHandlers = await import('../src/background/handlers/analysis');
-        const handleAIExtractContentMock = vi.mocked(analysisHandlers.handleAIExtractContent);
-        let resolveRequest!: (value: { comments: [] }) => void;
-        handleAIExtractContentMock.mockImplementation(
+        const handleAIAnalyzeStructureMock = vi.mocked(analysisHandlers.handleAIAnalyzeStructure);
+        let resolveRequest!: (value: { data: { selectors: { commentContainer: string } } }) => void;
+        handleAIAnalyzeStructureMock.mockImplementation(
           async () =>
             new Promise((resolve) => {
               resolveRequest = resolve;
@@ -707,8 +809,8 @@ describe('MessageRouter', () => {
         const secondPort = createMockPort();
         const request = {
           id: 'disconnect-request-id',
-          type: MESSAGES.AI_EXTRACT_CONTENT,
-          payload: { chunks: ['<div>comment</div>'] },
+          type: MESSAGES.AI_ANALYZE_STRUCTURE,
+          payload: { taskId: 'task', prompt: '<div>comment</div>' },
         } as PortMessage;
 
         const firstPromise = router.handlePortMessage(firstPort, request);
@@ -721,12 +823,12 @@ describe('MessageRouter', () => {
 
         const secondPromise = router.handlePortMessage(secondPort, request);
         await Promise.resolve();
-        resolveRequest({ comments: [] });
+        resolveRequest({ data: { selectors: { commentContainer: '#comments' } } });
         await Promise.all([firstPromise, secondPromise]);
 
         expect(secondPort.postMessage).toHaveBeenCalledWith({
           id: request.id,
-          response: { comments: [] },
+          response: { data: { selectors: { commentContainer: '#comments' } } },
         });
       } finally {
         vi.useRealTimers();

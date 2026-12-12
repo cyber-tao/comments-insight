@@ -416,6 +416,21 @@ async function verifyAiProtocols(page, comments) {
       );
       assert(saved.item.analysis.tokensUsed === 12, protocol + ' recorded incorrect usage');
       assert(task.tokensUsed === 12, protocol + ' task usage did not match the report');
+      if (protocol === 'openai-responses') {
+        const retry = await sendExtensionMessage(page, {
+          type: 'START_ANALYSIS',
+          payload: { historyId: saved.item.id, metadata: { url } },
+        });
+        await waitForTask(page, retry.taskId);
+        const refreshed = await sendExtensionMessage(page, {
+          type: 'GET_HISTORY',
+          payload: { id: saved.item.id },
+        });
+        assert(
+          refreshed.item.analysis.markdown === report,
+          'Analysis by history ID did not reuse the saved comments',
+        );
+      }
       recordPass('AI Protocols', protocol + ' models, connection test and persisted analysis');
     }
     for (const { path: requestPath, headers, payload } of requests) {
@@ -492,13 +507,25 @@ async function verifyAiProtocols(page, comments) {
       'AI Protocols',
       'Model discovery reports authentication failures without exposing keys',
     );
-    await verifyAiSettingsUi(page, origin, requests);
+    const modelRequests = [];
+    const other = http.createServer((request, response) => {
+      modelRequests.push({
+        authenticated: Boolean(request.headers.authorization || request.headers['x-api-key']),
+      });
+      response.writeHead(200, { 'Content-Type': 'application/json' });
+      response.end(JSON.stringify({ data: [{ id: 'mock-model' }] }));
+    });
+    try {
+      await verifyAiSettingsUi(page, await listenLocally(other), requests, modelRequests);
+    } finally {
+      other.close();
+    }
   } finally {
     server.close();
   }
 }
 
-async function verifyAiSettingsUi(page, origin, requests) {
+async function verifyAiSettingsUi(page, origin, requests, modelRequests) {
   const uiErrors = [];
   const onPageError = (error) => uiErrors.push(error.message);
   page.on('pageerror', onPageError);
@@ -546,6 +573,10 @@ async function verifyAiSettingsUi(page, origin, requests) {
       options.map((option) => option.value),
     );
     assert(choices.length === 6, 'Expected five provider presets plus Custom');
+    assert(
+      await page.$eval('#ai-api-key', (input) => Boolean(input.value)),
+      'The starting fixture must have a credential',
+    );
     const requestCount = requests.length;
     for (const [provider, apiUrl, protocol] of [
       ['openai', 'https://api.openai.com/v1', 'openai-responses'],
@@ -559,10 +590,10 @@ async function verifyAiSettingsUi(page, origin, requests) {
       ['openrouter', 'https://openrouter.ai/api/v1', 'openai-chat-completions'],
     ]) {
       await page.select('#ai-provider-preset', provider);
-      await waitForSaved({ apiUrl, protocol, model: 'mock-model' });
+      await waitForSaved({ apiUrl, protocol, model: '', apiKey: '' });
       assert(
-        await page.$eval('#ai-api-key', (input) => input.value.length > 0),
-        'Choosing a preset discarded the existing API key',
+        await page.$eval('#ai-api-key', (input) => input.value.length === 0),
+        'The old credential remained visible after an endpoint change',
       );
       assert(
         await page.$eval('#ai-protocol', (input, expected) => input.value === expected, protocol),
@@ -576,14 +607,19 @@ async function verifyAiSettingsUi(page, origin, requests) {
       'Choosing Custom discarded the current address',
     );
     const localUrl = origin + '/openai-chat-completions/v1';
+    await page.type('#ai-api-key', 'synthetic-pending-value');
     await page.click('#ai-api-url', { clickCount: 3 });
     await page.keyboard.down('Control');
     await page.keyboard.press('KeyA');
     await page.keyboard.up('Control');
     await page.type('#ai-api-url', localUrl);
-    await waitForSaved({ apiUrl: localUrl, model: 'mock-model' });
+    await waitForSaved({ apiUrl: localUrl, model: '', apiKey: '' });
     await page.click('#ai-fetch-models');
     await page.waitForSelector('#ai-model[role="combobox"]');
+    assert(
+      modelRequests.length === 1 && !modelRequests[0].authenticated,
+      'Model discovery inherited a different endpoint credential',
+    );
     await page.click('#ai-model', { clickCount: 3 });
     await page.keyboard.down('Control');
     await page.keyboard.press('KeyA');
@@ -1582,6 +1618,16 @@ async function runAllAutomatedTests() {
     recordPass('ContentScript', 'Expanded and persisted a reply using the bundled YouTube rules');
     recordPass('HistoryStore', 'Verified completed extraction was persisted and readable by URL');
 
+    const summary = await sendExtensionMessage(controlPage, {
+      type: 'GET_HISTORY_BY_URL',
+      payload: { url: historyItem.url, metadataOnly: true },
+    });
+    assert(
+      summary.item?.id === historyItem.id &&
+        !('comments' in summary.item) &&
+        !('analysis' in summary.item),
+      'Popup summary must omit the complete record',
+    );
     await verifyAiProtocols(controlPage, historyItem.comments);
 
     await verifyAiRequestPrivacy(controlPage);

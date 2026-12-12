@@ -1,6 +1,7 @@
 import { INJECTION, MESSAGES, SCRIPTS, TEXT } from '@/config/constants';
 import { ExtensionError, ErrorCode } from '@/utils/errors';
 import { Logger } from '@/utils/logger';
+import { isRestrictedUrl } from '@/utils/url';
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -10,27 +11,6 @@ async function ping(tabId: number, documentId?: string): Promise<void> {
     await chrome.tabs.sendMessage(tabId, message, { documentId });
   } else {
     await chrome.tabs.sendMessage(tabId, message);
-  }
-}
-
-/**
- * Returns true when the URL belongs to a scheme/host where Chrome forbids
- * content-script injection (privileged pages, the Web Store, etc.). Detection
- * is purely structural so it works regardless of the browser UI language.
- */
-function isRestrictedUrl(url: string | undefined): boolean {
-  if (!url) {
-    return false;
-  }
-  const lower = url.toLowerCase();
-  if (INJECTION.RESTRICTED_URL_PREFIXES.some((prefix) => lower.startsWith(prefix))) {
-    return true;
-  }
-  try {
-    const parsed = new URL(url);
-    return INJECTION.RESTRICTED_HOSTS.includes(parsed.hostname.toLowerCase());
-  } catch {
-    return false;
   }
 }
 

@@ -91,10 +91,7 @@ describe('Options', () => {
     window.history.replaceState(null, '', '/');
     useSettingsMock.mockReturnValue(createSettingsState());
     useThemeMock.mockReturnValue({ setTheme: vi.fn() });
-    extensionApiMock.getCrawlingConfigUpdateState.mockResolvedValue({
-      hasUpdate: false,
-      summary: { addedDomains: [], updatedDomains: [], totalChanges: 0 },
-    });
+    extensionApiMock.getCrawlingConfigUpdateState.mockResolvedValue(null);
   });
 
   it('shows loading state until settings are available', () => {
@@ -146,7 +143,10 @@ describe('Options', () => {
     expect(screen.getByText('ai-model-settings')).toBeTruthy();
     expect(screen.getByText('advanced-settings')).toBeTruthy();
 
-    fireEvent.change(screen.getByLabelText('common.import'), {
+    const importInput = screen.getByLabelText('common.import');
+    expect(importInput.classList.contains('hidden')).toBe(false);
+    expect(importInput.tabIndex).toBe(0);
+    fireEvent.change(importInput, {
       target: { files: [new File(['{}'], 'settings.json', { type: 'application/json' })] },
     });
     expect(settingsState.handleImport).toHaveBeenCalled();
@@ -156,6 +156,22 @@ describe('Options', () => {
 
     fireEvent.click(screen.getByText('basic-settings'));
     expect(themeState.setTheme).toHaveBeenCalledWith('dark');
+  });
+
+  it('exposes a persistent save error with an actionable retry', () => {
+    const retrySave = vi.fn();
+    useSettingsMock.mockReturnValue(createSettingsState({ saveError: 'Cannot save', retrySave }));
+    render(<Options />);
+    expect(screen.getByRole('alert').textContent).toContain('Cannot save');
+    fireEvent.click(screen.getByRole('button', { name: 'options.retrySave' }));
+    expect(retrySave).toHaveBeenCalledOnce();
+  });
+
+  it('prevents edits while a new settings source is being loaded', () => {
+    useSettingsMock.mockReturnValue(createSettingsState({ editingLocked: true }));
+    render(<Options />);
+    expect(screen.getByText('basic-settings').matches(':disabled')).toBe(true);
+    expect(screen.getByLabelText('common.import').matches(':disabled')).toBe(true);
   });
 
   it('switches to crawling tab and shows saving indicator when active', () => {

@@ -11,7 +11,7 @@ import {
   LOG_LEVEL_LABELS,
 } from '@/config/constants';
 import { Settings, SettingsPatch } from '@/types';
-import { parseFiniteIntegerInput } from '@/utils/number';
+import { IntegerSettingInput } from './IntegerSettingInput';
 import { Logger, LogLevel } from '@/utils/logger';
 
 interface AdvancedSettingsProps {
@@ -25,11 +25,6 @@ export const AdvancedSettings: React.FC<AdvancedSettingsProps> = ({
 }) => {
   const { t } = useTranslation();
   const [logLevel, setLogLevel] = useState<LogLevel>(LogLevel.INFO);
-  const [aiTimeoutDraft, setAiTimeoutDraft] = useState<string | null>(null);
-  const [initialDepthDraft, setInitialDepthDraft] = useState<string | null>(null);
-  const [expandDepthDraft, setExpandDepthDraft] = useState<string | null>(null);
-  const [maxDepthDraft, setMaxDepthDraft] = useState<string | null>(null);
-
   useEffect(() => {
     let cancelled = false;
     const loadLogLevel = async () => {
@@ -78,27 +73,10 @@ export const AdvancedSettings: React.FC<AdvancedSettingsProps> = ({
           >
             {t('options.aiTimeout')}
           </label>
-          <input
+          <IntegerSettingInput
             id="ai-timeout"
-            type="number"
-            value={
-              aiTimeoutDraft ??
-              String((settings.aiTimeout || AI.DEFAULT_TIMEOUT) / TIMEOUT.MS_PER_SEC)
-            }
-            onChange={(e) => {
-              const raw = e.target.value;
-              const aiTimeoutSeconds = parseFiniteIntegerInput(raw);
-              if (aiTimeoutSeconds === null) {
-                setAiTimeoutDraft(raw);
-                return;
-              }
-              setAiTimeoutDraft(null);
-              onSettingsChange({
-                aiTimeout: aiTimeoutSeconds * TIMEOUT.MS_PER_SEC,
-              });
-            }}
-            onBlur={() => setAiTimeoutDraft(null)}
-            className="w-full theme-input tabular-nums"
+            value={(settings.aiTimeout || AI.DEFAULT_TIMEOUT) / TIMEOUT.MS_PER_SEC}
+            onChange={(seconds) => onSettingsChange({ aiTimeout: seconds * TIMEOUT.MS_PER_SEC })}
             min={TIMEOUT.MIN_AI_SECONDS}
             max={TIMEOUT.MAX_AI_SECONDS}
           />
@@ -115,94 +93,6 @@ export const AdvancedSettings: React.FC<AdvancedSettingsProps> = ({
           <div className="space-y-4">
             <div>
               <label
-                htmlFor="dom-initial-depth"
-                className="block text-sm font-medium mb-2"
-                style={{ color: 'var(--text-secondary)' }}
-              >
-                {t('options.initialDepth')}
-                <span className="text-xs ml-2 tabular-nums" style={{ color: 'var(--text-muted)' }}>
-                  {t('options.recommended')}: {DOM_ANALYSIS_DEFAULTS.initialDepth}
-                </span>
-              </label>
-              <input
-                id="dom-initial-depth"
-                type="number"
-                value={
-                  initialDepthDraft ??
-                  String(
-                    settings.domAnalysisConfig?.initialDepth || DOM_ANALYSIS_DEFAULTS.initialDepth,
-                  )
-                }
-                onChange={(e) => {
-                  const raw = e.target.value;
-                  const initialDepth = parseFiniteIntegerInput(raw);
-                  if (initialDepth === null) {
-                    setInitialDepthDraft(raw);
-                    return;
-                  }
-                  setInitialDepthDraft(null);
-                  onSettingsChange({
-                    domAnalysisConfig: {
-                      initialDepth,
-                    },
-                  });
-                }}
-                onBlur={() => setInitialDepthDraft(null)}
-                className="w-full theme-input tabular-nums"
-                min={UI_LIMITS.INITIAL_DEPTH_MIN}
-                max={UI_LIMITS.INITIAL_DEPTH_MAX}
-              />
-              <p className="text-xs mt-1" style={{ color: 'var(--text-muted)' }}>
-                {t('options.initialDepthHint')}
-              </p>
-            </div>
-
-            <div>
-              <label
-                htmlFor="dom-expand-depth"
-                className="block text-sm font-medium mb-2"
-                style={{ color: 'var(--text-secondary)' }}
-              >
-                {t('options.expandDepth')}
-                <span className="text-xs ml-2 tabular-nums" style={{ color: 'var(--text-muted)' }}>
-                  {t('options.recommended')}: {DOM_ANALYSIS_DEFAULTS.expandDepth}
-                </span>
-              </label>
-              <input
-                id="dom-expand-depth"
-                type="number"
-                value={
-                  expandDepthDraft ??
-                  String(
-                    settings.domAnalysisConfig?.expandDepth || DOM_ANALYSIS_DEFAULTS.expandDepth,
-                  )
-                }
-                onChange={(e) => {
-                  const raw = e.target.value;
-                  const expandDepth = parseFiniteIntegerInput(raw);
-                  if (expandDepth === null) {
-                    setExpandDepthDraft(raw);
-                    return;
-                  }
-                  setExpandDepthDraft(null);
-                  onSettingsChange({
-                    domAnalysisConfig: {
-                      expandDepth,
-                    },
-                  });
-                }}
-                onBlur={() => setExpandDepthDraft(null)}
-                className="w-full theme-input tabular-nums"
-                min={UI_LIMITS.EXPAND_DEPTH_MIN}
-                max={UI_LIMITS.EXPAND_DEPTH_MAX}
-              />
-              <p className="text-xs mt-1" style={{ color: 'var(--text-muted)' }}>
-                {t('options.expandDepthHint')}
-              </p>
-            </div>
-
-            <div>
-              <label
                 htmlFor="dom-max-depth"
                 className="block text-sm font-medium mb-2"
                 style={{ color: 'var(--text-secondary)' }}
@@ -212,29 +102,10 @@ export const AdvancedSettings: React.FC<AdvancedSettingsProps> = ({
                   {t('options.recommended')}: {DOM_ANALYSIS_DEFAULTS.maxDepth}
                 </span>
               </label>
-              <input
+              <IntegerSettingInput
                 id="dom-max-depth"
-                type="number"
-                value={
-                  maxDepthDraft ??
-                  String(settings.domAnalysisConfig?.maxDepth || DOM_ANALYSIS_DEFAULTS.maxDepth)
-                }
-                onChange={(e) => {
-                  const raw = e.target.value;
-                  const maxDepth = parseFiniteIntegerInput(raw);
-                  if (maxDepth === null) {
-                    setMaxDepthDraft(raw);
-                    return;
-                  }
-                  setMaxDepthDraft(null);
-                  onSettingsChange({
-                    domAnalysisConfig: {
-                      maxDepth,
-                    },
-                  });
-                }}
-                onBlur={() => setMaxDepthDraft(null)}
-                className="w-full theme-input tabular-nums"
+                value={settings.domAnalysisConfig?.maxDepth || DOM_ANALYSIS_DEFAULTS.maxDepth}
+                onChange={(maxDepth) => onSettingsChange({ domAnalysisConfig: { maxDepth } })}
                 min={UI_LIMITS.MAX_DEPTH_MIN}
                 max={UI_LIMITS.MAX_DEPTH_MAX}
               />

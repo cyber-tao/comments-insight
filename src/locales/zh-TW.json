@@ -134,11 +134,7 @@
     "settingsConflict": "設定已在另一個頁面變更。您未儲存的編輯已保留。請重新載入頁面後再儲存。",
     "importedSuccess": "設定已匯入並套用。",
     "domAnalysisConfig": "DOM 分析設定",
-    "domAnalysisHint": "設定 AI 分析頁面結構的深度參數（進階選項）",
-    "initialDepth": "初始深度",
-    "initialDepthHint": "分析 DOM 樹的初始深度",
-    "expandDepth": "擴展深度",
-    "expandDepthHint": "探索特定節點時的深度",
+    "domAnalysisHint": "控制 AI 產生規則時讀取的頁面結構深度。",
     "maxDepth": "最大深度",
     "maxDepthHint": "完整 DOM 結構分析的最大深度（建議複雜頁面使用 20+）",
     "recommended": "建議",
@@ -175,7 +171,7 @@
     "configureAllFields": "請設定所有必填欄位",
     "crawlingConfigs": {
       "title": "爬蟲設定",
-      "subtitle": "管理不同網站的擷取規則。這些設定會覆蓋 AI 自動偵測。",
+      "subtitle": "管理各網站的留言擷取規則。子網域優先使用最符合的規則。",
       "newConfig": "新增",
       "importConfig": "匯入",
       "exportConfig": "匯出",
@@ -190,7 +186,7 @@
       "syncSuccessWithCount": "同步成功！新增 {{added}} 項，更新 {{updated}} 項設定。",
       "conflictFieldCount": "{{count}} 個欄位",
       "conflictFieldsCount": "{{count}} 個欄位",
-      "noConfigs": "找不到任何設定。擴充功能會在您造訪網站時自動產生它們。",
+      "noConfigs": "尚無規則。請新增、匯入，或在目標網頁開啟擴充功能並產生設定。",
       "updated": "已更新",
       "exportSelectAtLeastOne": "請至少選擇一項設定以進行匯出。",
       "importTitle": "匯入爬蟲設定",
@@ -244,8 +240,8 @@
       "saveChanges": "儲存變更",
       "invalidDraft": "設定無效。請在儲存前完成必填的選取器；您的草稿已保留。",
       "cancel": "取消",
-      "domain": "網域 / URL 模式",
-      "domainHint": "例如 youtube.com 或 https://example.com/blog/*",
+      "domain": "網域",
+      "domainHint": "example.com",
       "commentSection": "留言區",
       "containerSelector": "容器選取器（所有留言的外層包裝）",
       "itemSelector": "項目選取器（個別留言元素）",
@@ -267,13 +263,19 @@
       "matched": "已符合",
       "notMatched": "未符合",
       "selectorExample": ".class 或 #id",
-      "selector": "選取器",
       "selectorType": "選取器類型",
       "optionalAttribute": "屬性（選填）",
-      "selectForExport": "選取 {{domain}} 以匯出"
+      "selectForExport": "選取 {{domain}} 以匯出",
+      "intervalHours": "{{hours}} 小時",
+      "duplicateDomain": "此網域已有規則，請編輯現有規則。",
+      "ruleConflict": "其他頁面已更新規則。草稿已保留，請與最新規則比較後再儲存。",
+      "invalidMerge": "請同時選取回覆容器與回覆項目，或一併移除回覆規則。",
+      "compareLatest": "與最新規則比較"
     },
     "placeholder_language_name": "所選報告語言的名稱。",
-    "placeholder_top_comments_data": "擷取結果中的部分熱門留言。"
+    "placeholder_top_comments_data": "擷取結果中的部分熱門留言。",
+    "numberRange": "請輸入 {{min}} 到 {{max}} 之間的整數。",
+    "retrySave": "重試儲存"
   },
   "history": {
     "title": "歷史記錄",
@@ -414,7 +416,9 @@
     "sourcePageChanged": "來源網頁已變更。請在目標網頁重新開啟擴充功能並再試一次。",
     "extractionResultTooLarge": "擷取的留言與回覆已超出結果上限。請減少留言數量後再試一次。",
     "aiEndpointRedirect": "AI 端點傳回重新導向。請在設定中輸入最終的 API 網址。",
-    "dynamicReportContextExceeded": "分析報告與提示詞超出模型的上下文限制。請使用更大的上下文視窗或縮短報告提示詞。Markdown 報告已保留。"
+    "dynamicReportContextExceeded": "分析報告與提示詞超出模型的上下文限制。請使用更大的上下文視窗或縮短報告提示詞。Markdown 報告已保留。",
+    "crawlingRuleMissing": "找不到此頁面的擷取規則，請先產生或新增規則。",
+    "analysisContextExceeded": "分析內容超過模型上下文限制，請縮短提示詞或增加上下文長度。"
   },
   "notification": {
     "extractionCompleted": "「{{title}}」的擷取已完成{{comments}}",

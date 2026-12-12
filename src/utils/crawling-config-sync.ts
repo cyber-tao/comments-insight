@@ -1,6 +1,15 @@
-import type { CrawlingConfig, CrawlingConfigUpdateSummary, FieldSelector } from '@/types';
+import type {
+  CrawlingConfig,
+  CrawlingConfigUpdateSummary,
+  FieldSelector,
+  SelectorRule,
+} from '@/types';
 import { ConflictItem, MERGE_FIELDS, MergeChoice, MergeField } from '@/options/types/configImport';
-import { stableStringify } from '@/utils/crawling-config';
+import {
+  hasCrawlingConfigContentChanged,
+  resolveCrawlingConfigLastUpdated,
+  stableStringify,
+} from '@/utils/crawling-config';
 import { generateUniqueId } from '@/utils/id-generator';
 import { crawlingConfigSchema } from '@/utils/storage-validation';
 
@@ -27,7 +36,7 @@ function findField(fields: FieldSelector[] | undefined, name: string): FieldSele
 export function getCrawlingConfigMergeFieldValue(
   config: CrawlingConfig,
   field: MergeField,
-): unknown {
+): string | SelectorRule | FieldSelector | null {
   switch (field) {
     case 'siteName':
       return config.siteName || '';
@@ -70,6 +79,75 @@ export function getCrawlingConfigMergeFieldValue(
   }
 }
 
+/** Apply the exact field choices used in the preview, including explicit removals. */
+export function mergeCrawlingConfig({
+  existing,
+  incoming,
+  choices,
+  diffFields,
+}: ConflictItem): CrawlingConfig | null {
+  const merged = { ...existing };
+  const replies = { ...existing.replies };
+  let fields = [...existing.fields];
+  let replyFields = [...(existing.replies?.fields ?? [])];
+
+  for (const field of diffFields) {
+    if (choices[field] !== 'incoming') continue;
+    switch (field) {
+      case 'siteName':
+      case 'container':
+      case 'item':
+      case 'loadMoreBtn':
+      case 'videoTime':
+      case 'postContent':
+      case 'postTime':
+        Object.assign(merged, { [field]: incoming[field] });
+        break;
+      case 'repliesContainer':
+        replies.container = incoming.replies?.container;
+        break;
+      case 'repliesItem':
+        replies.item = incoming.replies?.item;
+        break;
+      case 'repliesExpandBtn':
+        replies.expandBtn = incoming.replies?.expandBtn;
+        break;
+      default: {
+        const previous = getCrawlingConfigMergeFieldValue(existing, field) as FieldSelector | null;
+        const next = getCrawlingConfigMergeFieldValue(incoming, field) as FieldSelector | null;
+        const replace = (source: FieldSelector[]) => {
+          if (!next) return source.filter((entry) => entry !== previous);
+          if (!previous) return [...source, next];
+          return source.map((entry) => (entry === previous ? next : entry));
+        };
+        if (field.startsWith('replies')) replyFields = replace(replyFields);
+        else fields = replace(fields);
+      }
+    }
+  }
+  merged.fields = fields;
+  if (replies.container && replies.item) {
+    merged.replies = {
+      container: replies.container,
+      item: replies.item,
+      fields: replyFields,
+      expandBtn: replies.expandBtn,
+    };
+  } else if (replies.container || replies.item || replyFields.length || replies.expandBtn) {
+    return null;
+  } else {
+    delete merged.replies;
+  }
+  if (!hasCrawlingConfigContentChanged(existing, merged)) return existing;
+  delete merged.fieldValidation;
+  merged.lastUpdated = resolveCrawlingConfigLastUpdated({
+    previous: existing,
+    next: merged,
+    preferredLastUpdated: incoming.lastUpdated,
+  });
+  return merged;
+}
+
 export function validateAndDedupeCrawlingConfigs(
   rawConfigs: unknown[],
   existingIds: Iterable<string> = [],
@@ -99,6 +177,7 @@ export function validateAndDedupeCrawlingConfigs(
       domain: normalizedDomain,
       lastUpdated: candidate.lastUpdated ?? Date.now(),
     };
+    delete normalized.fieldValidation;
 
     dedupedByDomain.set(normalizedDomain, normalized);
   }

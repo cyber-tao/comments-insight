@@ -113,32 +113,48 @@ describe('AIModelSettings', () => {
     ],
     ['deepseek', 'https://api.deepseek.com', 'openai-chat-completions'],
     ['openrouter', 'https://openrouter.ai/api/v1', 'openai-chat-completions'],
-  ])(
-    'applies the %s preset while preserving existing credentials and model',
-    (id, apiUrl, protocol) => {
-      const { onSettingsChange } = renderComponent();
-      fireEvent.change(screen.getByLabelText('options.providerPreset'), { target: { value: id } });
-      expect(onSettingsChange).toHaveBeenCalledExactlyOnceWith({
-        aiModel: { apiUrl, protocol },
-      });
-      expect((screen.getByLabelText('options.apiUrl') as HTMLInputElement).value).toBe(apiUrl);
-      expect((screen.getByLabelText('options.apiProtocol') as HTMLSelectElement).value).toBe(
-        protocol,
-      );
-      expect((screen.getByLabelText('options.apiKey') as HTMLInputElement).value).toBe(
-        'secret-key',
-      );
-      expect((screen.getByLabelText('options.model') as HTMLInputElement).value).toBe(
-        'gpt-4o-mini',
-      );
-      expect(screen.getByDisplayValue('200')).toBeTruthy();
-      expect(screen.getByDisplayValue('4')).toBeTruthy();
-      expect(screen.queryByText('options.temperature')).toBeNull();
-      expect(screen.queryByText('options.topP')).toBeNull();
-      expect(extensionApiMock.getAvailableModels).not.toHaveBeenCalled();
-      expect(extensionApiMock.testModel).not.toHaveBeenCalled();
-    },
-  );
+  ])('applies the %s preset without reusing credentials or model', (id, apiUrl, protocol) => {
+    const { onSettingsChange } = renderComponent();
+    fireEvent.change(screen.getByLabelText('options.providerPreset'), { target: { value: id } });
+    expect(onSettingsChange).toHaveBeenCalledExactlyOnceWith({
+      aiModel: { apiUrl, protocol, apiKey: '', model: '' },
+    });
+    expect((screen.getByLabelText('options.apiUrl') as HTMLInputElement).value).toBe(apiUrl);
+    expect((screen.getByLabelText('options.apiProtocol') as HTMLSelectElement).value).toBe(
+      protocol,
+    );
+    expect((screen.getByLabelText('options.apiKey') as HTMLInputElement).value).toBe('');
+    expect((screen.getByLabelText('options.model') as HTMLInputElement).value).toBe('');
+    expect(screen.getByDisplayValue('200')).toBeTruthy();
+    expect(screen.getByDisplayValue('4')).toBeTruthy();
+    expect(screen.queryByText('options.temperature')).toBeNull();
+    expect(screen.queryByText('options.topP')).toBeNull();
+    expect(extensionApiMock.getAvailableModels).not.toHaveBeenCalled();
+    expect(extensionApiMock.testModel).not.toHaveBeenCalled();
+  });
+
+  it('uses only fresh credentials when discovery and testing follow a manual endpoint edit', async () => {
+    const { toast } = renderComponent();
+    const url = 'https://different.example/v1';
+    fireEvent.change(screen.getByLabelText('options.apiUrl'), { target: { value: url } });
+    fireEvent.click(screen.getByRole('button', { name: /options.testModel/i }));
+    expect(extensionApiMock.testModel).not.toHaveBeenCalled();
+    expect(toast.warning).toHaveBeenCalledWith('options.configureAllFields');
+    fireEvent.click(screen.getByRole('button', { name: /options.fetchModels/i }));
+    await waitFor(() => expect(toast.info).toHaveBeenCalled());
+    expect(extensionApiMock.getAvailableModels).toHaveBeenCalledWith(
+      url,
+      '',
+      'openai-chat-completions',
+    );
+    fireEvent.change(screen.getByLabelText('options.apiKey'), { target: { value: 'new-key' } });
+    fireEvent.change(screen.getByLabelText('options.model'), { target: { value: 'new-model' } });
+    fireEvent.click(screen.getByRole('button', { name: /options.testModel/i }));
+    await waitFor(() => expect(toast.success).toHaveBeenCalled());
+    expect(extensionApiMock.testModel).toHaveBeenCalledWith(
+      expect.objectContaining({ apiUrl: url, apiKey: 'new-key', model: 'new-model' }),
+    );
+  });
 
   it('keeps the current fields when selecting custom after a preset', () => {
     const { onSettingsChange } = renderComponent();

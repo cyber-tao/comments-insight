@@ -2,7 +2,8 @@ import { MESSAGES } from '@/config/constants';
 import { Logger } from '@/utils/logger';
 import { globalExtractionState } from '../extractionState';
 import { PageController } from '../PageController';
-import { AIStrategy } from '../strategies/AIStrategy';
+import { AIConfigGenerator } from '../strategies/AIConfigGenerator';
+import { ContentAIService } from '../ContentAIService';
 import { ConfigGenerationResponse } from '@/types/messages';
 import { sendCancelledCompletion, sendTaskFailure } from './extraction';
 import { ErrorCode, ExtensionError, toExtensionErrorPayload } from '@/utils/error-types';
@@ -32,23 +33,28 @@ export async function handleStartConfigGeneration(
 
   try {
     const localPageController = new PageController();
-    const strategy = new AIStrategy(localPageController);
+    const aiService = new ContentAIService(expectedUrl ?? window.location.href);
+    const generator = new AIConfigGenerator(aiService, taskId);
 
     try {
-      const generated = await strategy.generateConfig((progress: number, message: string) => {
-        if (!globalExtractionState.isCurrentTask(taskId, controller)) {
-          return;
-        }
-        checkSourcePage(expectedUrl);
-        void chrome.runtime
-          .sendMessage({
-            type: MESSAGES.EXTRACTION_PROGRESS,
-            payload: { taskId, progress, message },
-          })
-          .catch((error) =>
-            Logger.debug('[Content] Failed to send config generation progress', { error }),
-          );
-      }, controller.signal);
+      const generated = await generator.generateConfig(
+        localPageController,
+        (progress: number, message: string) => {
+          if (!globalExtractionState.isCurrentTask(taskId, controller)) {
+            return;
+          }
+          checkSourcePage(expectedUrl);
+          void chrome.runtime
+            .sendMessage({
+              type: MESSAGES.EXTRACTION_PROGRESS,
+              payload: { taskId, progress, message },
+            })
+            .catch((error) =>
+              Logger.debug('[Content] Failed to send config generation progress', { error }),
+            );
+        },
+        controller.signal,
+      );
       if (!generated) {
         throw new ExtensionError(
           ErrorCode.DOM_ANALYSIS_FAILED,
@@ -64,7 +70,7 @@ export async function handleStartConfigGeneration(
       checkSourcePage(expectedUrl);
       const response: unknown = await chrome.runtime.sendMessage({
         type: MESSAGES.CONFIG_GENERATION_COMPLETED,
-        payload: { taskId, success: true },
+        payload: { taskId, success: true, config: generated },
       });
       requireMessageSuccess(
         response,
@@ -78,7 +84,7 @@ export async function handleStartConfigGeneration(
 
       Logger.info('[Content] Config generation complete');
     } finally {
-      strategy.cleanup();
+      aiService.disconnect();
     }
   } catch (error) {
     if (!globalExtractionState.isCurrentTask(taskId, controller)) {

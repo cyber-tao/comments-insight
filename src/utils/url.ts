@@ -1,5 +1,16 @@
-import { API, HOST, REGEX } from '@/config/constants';
+import { API, HOST, INJECTION, REGEX } from '@/config/constants';
 import type { AIProtocol } from '@/types';
+
+export function isRestrictedUrl(url?: string): boolean {
+  if (!url) return false;
+  const lower = url.toLowerCase();
+  if (INJECTION.RESTRICTED_URL_PREFIXES.some((prefix) => lower.startsWith(prefix))) return true;
+  try {
+    return INJECTION.RESTRICTED_HOSTS.includes(new URL(url).hostname.toLowerCase());
+  } catch {
+    return false;
+  }
+}
 
 export interface ParsedUrl {
   hostname: string;
@@ -65,10 +76,6 @@ export function extractDomain(hostname: string): string {
   return hostname.startsWith(HOST.WWW_PREFIX) ? hostname.slice(HOST.WWW_PREFIX.length) : hostname;
 }
 
-export function getHostname(url: string): string {
-  return parseUrl(url).hostname;
-}
-
 export function getDomain(url: string): string {
   return parseUrl(url).domain;
 }
@@ -78,13 +85,6 @@ export function matchesDomain(hostname: string, domain: string): boolean {
     return false;
   }
   return hostname === domain || hostname.endsWith('.' + domain) || domain.endsWith('.' + hostname);
-}
-
-export function getCurrentDomain(): string {
-  if (typeof window !== 'undefined') {
-    return extractDomain(window.location.hostname);
-  }
-  return '';
 }
 
 export function getCurrentHostname(): string {

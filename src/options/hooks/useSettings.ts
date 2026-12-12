@@ -1,14 +1,14 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AI, STORAGE, TIMING } from '@/config/constants';
-import { AIProtocol, Settings, SettingsPatch } from '@/types';
-import { crawlingConfigsFingerprint } from '@/utils/crawling-config';
+import { AIProtocol, CrawlingConfig, Settings, SettingsPatch } from '@/types';
 import { ExtensionError } from '@/utils/error-types';
 import { changeLanguage } from '@/utils/i18n';
 import { useToast } from '@/hooks/useToast';
 import { Logger } from '@/utils/logger';
 import { ExtensionAPI } from '@/utils/extension-api';
 import { downloadTextFile } from '@/utils/download';
+import { bindEndpointPatch } from '../utils/endpoint';
 
 function mergePatch(previous: SettingsPatch, next: SettingsPatch): SettingsPatch {
   return {
@@ -26,7 +26,10 @@ export function useSettings() {
   const toast = useToast();
   const [settings, setSettings] = useState<Settings | null>(null);
   const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const reloadingRef = useRef(false);
+  const [reloading, setReloading] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [hasExternalConflict, setHasExternalConflict] = useState(false);
   const settingsRef = useRef<Settings | null>(null);
@@ -39,7 +42,6 @@ export function useSettings() {
   const changeRevisionRef = useRef(0);
   const savedRevisionRef = useRef(0);
   const pendingPatchRef = useRef<SettingsPatch>({});
-  const rulesFingerprintRef = useRef('');
   // This is the persisted source, not an unsaved URL currently displayed in the form.
   const savedAiEndpointRef = useRef('');
   const savedAiProtocolRef = useRef<AIProtocol>(AI.DEFAULT_PROTOCOL);
@@ -61,6 +63,7 @@ export function useSettings() {
   const loadSettings = useCallback(async (options?: { force?: boolean }): Promise<boolean> => {
     const request = ++loadRequestRef.current;
     const generation = importGenerationRef.current;
+    const revision = changeRevisionRef.current;
     setLoading(true);
     setLoadError(null);
     try {
@@ -74,14 +77,24 @@ export function useSettings() {
         toastRef.current.error(message);
         return false;
       }
-      if (!options?.force && (isUserChangeRef.current || isSavingRef.current)) {
+      if (
+        revision !== changeRevisionRef.current ||
+        (!options?.force && (isUserChangeRef.current || isSavingRef.current))
+      ) {
         setHasExternalConflict(true);
         toastRef.current.error(tRef.current('options.settingsConflict'));
         return false;
       }
+      if (options?.force) {
+        pendingPatchRef.current = {};
+        pendingSaveRef.current = false;
+        refreshAfterSaveRef.current = false;
+        isUserChangeRef.current = false;
+        savedRevisionRef.current = changeRevisionRef.current;
+        setSaveError(null);
+      }
       settingsRef.current = loaded;
       setSettings(loaded);
-      rulesFingerprintRef.current = crawlingConfigsFingerprint(loaded.crawlingConfigs);
       savedAiEndpointRef.current = loaded.aiModel.apiUrl;
       savedAiProtocolRef.current = loaded.aiModel.protocol;
       setHasExternalConflict(false);
@@ -139,7 +152,13 @@ export function useSettings() {
 
     const generation = importGenerationRef.current;
     const saveSettings = async () => {
-      if (generation !== importGenerationRef.current || importingRef.current) return;
+      if (
+        generation !== importGenerationRef.current ||
+        importingRef.current ||
+        reloadingRef.current ||
+        !isUserChangeRef.current
+      )
+        return;
       const revisionToSave = changeRevisionRef.current;
       const patch = pendingPatchRef.current;
       pendingPatchRef.current = {};
@@ -147,6 +166,7 @@ export function useSettings() {
       const expectedProtocol = savedAiProtocolRef.current;
       isSavingRef.current = true;
       setSaving(true);
+      setSaveError(null);
 
       try {
         const endpointBoundEdit =
@@ -155,22 +175,12 @@ export function useSettings() {
           patch.aiModel?.protocol !== undefined ||
           patch.aiModel?.model !== undefined;
         const response = endpointBoundEdit
-          ? await ExtensionAPI.saveSettings(
-              patch,
-              patch.crawlingConfigs ? rulesFingerprintRef.current : undefined,
-              expectedEndpoint,
-              expectedProtocol,
-            )
-          : patch.crawlingConfigs
-            ? await ExtensionAPI.saveSettings(patch, rulesFingerprintRef.current)
-            : await ExtensionAPI.saveSettings(patch);
+          ? await ExtensionAPI.saveSettings(patch, undefined, expectedEndpoint, expectedProtocol)
+          : await ExtensionAPI.saveSettings(patch);
         if (!response?.success)
           throw new Error(response?.error || tRef.current('options.savedError'));
 
         savedRevisionRef.current = Math.max(savedRevisionRef.current, revisionToSave);
-        if (patch.crawlingConfigs) {
-          rulesFingerprintRef.current = crawlingConfigsFingerprint(patch.crawlingConfigs);
-        }
         if (patch.aiModel?.apiUrl !== undefined) savedAiEndpointRef.current = patch.aiModel.apiUrl;
         if (patch.aiModel?.protocol !== undefined)
           savedAiProtocolRef.current = patch.aiModel.protocol;
@@ -186,6 +196,7 @@ export function useSettings() {
           error instanceof ExtensionError &&
           error.details?.messageKey === 'options.settingsConflict';
         if (conflict) setHasExternalConflict(true);
+        else setSaveError(tRef.current('options.savedError'));
         toastRef.current.error(
           conflict
             ? tRef.current('options.settingsConflict')
@@ -221,21 +232,50 @@ export function useSettings() {
     return () => clearTimeout(timeoutId);
   }, [settings, saveRequestSeq, importing, loadSettings]);
 
-  const handleSettingsChange = useCallback((newSettings: SettingsPatch) => {
-    if (importingRef.current || !settingsRef.current) return;
-    const {
-      selectorCache: _selectorCache,
-      crawlingConfigValidationByDomain: _validation,
-      disabledDefaultConfigDomains: _disabled,
-      ...patch
-    } = newSettings;
-    isUserChangeRef.current = true;
-    changeRevisionRef.current += 1;
-    pendingPatchRef.current = mergePatch(pendingPatchRef.current, patch);
-    const next = mergePatch(settingsRef.current, patch) as Settings;
-    settingsRef.current = next;
-    setSettings(next);
-  }, []);
+  // Rule edits have their own explicit acknowledgement and version. Never queue them
+  // behind unrelated, debounced form fields or retry them with a newer fingerprint.
+  const saveRules = useCallback(
+    async (configs: CrawlingConfig[], expected: string) => {
+      try {
+        const result = await ExtensionAPI.saveSettings({ crawlingConfigs: configs }, expected);
+        if (!result?.success) throw new Error('Rule save failed');
+        return true;
+      } catch (error) {
+        const conflict =
+          error instanceof ExtensionError &&
+          error.details?.messageKey === 'options.settingsConflict';
+        toastRef.current.error(
+          tRef.current(conflict ? 'options.crawlingConfigs.ruleConflict' : 'options.savedError'),
+        );
+        if (conflict) await loadSettings();
+        return false;
+      }
+    },
+    [loadSettings],
+  );
+
+  const handleSettingsChange = useCallback(
+    (newSettings: Omit<SettingsPatch, 'crawlingConfigs'>) => {
+      if (importingRef.current || reloadingRef.current || !settingsRef.current) return;
+      const {
+        selectorCache: _selectorCache,
+        crawlingConfigValidationByDomain: _validation,
+        crawlingConfigValidationFingerprints: _fingerprints,
+        disabledDefaultConfigDomains: _disabled,
+        ...patch
+      } = newSettings;
+      if (patch.aiModel) {
+        patch.aiModel = bindEndpointPatch(settingsRef.current.aiModel.apiUrl, patch.aiModel);
+      }
+      isUserChangeRef.current = true;
+      changeRevisionRef.current += 1;
+      pendingPatchRef.current = mergePatch(pendingPatchRef.current, patch);
+      const next = mergePatch(settingsRef.current, patch) as Settings;
+      settingsRef.current = next;
+      setSettings(next);
+    },
+    [],
+  );
 
   const handleExport = useCallback(async () => {
     try {
@@ -250,12 +290,17 @@ export function useSettings() {
   }, [t, toast]);
 
   const reloadLatestSettings = useCallback(async (): Promise<boolean> => {
-    pendingPatchRef.current = {};
-    pendingSaveRef.current = false;
-    refreshAfterSaveRef.current = false;
-    isUserChangeRef.current = false;
-    savedRevisionRef.current = changeRevisionRef.current;
-    return loadSettings({ force: true });
+    if (reloadingRef.current || importingRef.current || isSavingRef.current) return false;
+    // Keep the old draft bound to its source until the replacement has arrived.
+    // A key typed against the visible old URL must never inherit the new URL's precondition.
+    reloadingRef.current = true;
+    setReloading(true);
+    try {
+      return await loadSettings({ force: true });
+    } finally {
+      reloadingRef.current = false;
+      setReloading(false);
+    }
   }, [loadSettings]);
 
   const handleImport = useCallback(
@@ -263,7 +308,7 @@ export function useSettings() {
       const input = e.target;
       const file = input.files?.[0];
       input.value = '';
-      if (!file || importingRef.current) return;
+      if (!file || importingRef.current || reloadingRef.current) return;
       importingRef.current = true;
       setImporting(true);
       importGenerationRef.current += 1;
@@ -294,6 +339,7 @@ export function useSettings() {
             const response = await ExtensionAPI.importSettings(data);
             if (!response?.success) throw new Error('Settings import failed');
             pendingPatchRef.current = {};
+            setSaveError(null);
             pendingSaveRef.current = false;
             isUserChangeRef.current = false;
             savedRevisionRef.current = changeRevisionRef.current;
@@ -315,7 +361,11 @@ export function useSettings() {
 
   return {
     settings,
+    saveRules,
     saving,
+    editingLocked: reloading || importing,
+    saveError,
+    retrySave: () => setSaveRequestSeq((value) => value + 1),
     loading,
     loadError,
     hasExternalConflict,

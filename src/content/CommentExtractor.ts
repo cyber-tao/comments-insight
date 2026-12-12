@@ -1,7 +1,7 @@
 import { Comment, Platform } from '../types';
 import { PageController } from './PageController';
 import { Logger } from '@/utils/logger';
-import { AIStrategy } from './strategies/AIStrategy';
+import { ErrorCode, ExtensionError } from '@/utils/error-types';
 import { ConfiguredStrategy } from './strategies/ConfiguredStrategy';
 import type { ProgressCallback } from './strategies/ExtractionStrategy';
 import {
@@ -16,57 +16,10 @@ import { sendMessage } from '@/utils/chrome-message';
 import { countComments, trimCommentsToDepth, trimCommentsToLimit } from '@/utils/comment-tree';
 import { CrawlingConfig } from '../types';
 
-/**
- * CommentExtractor extracts comments from web pages using AI-powered strategies.
- *
- * This class acts as a high-level coordinator using the Strategy pattern,
- * delegating the actual extraction work to specialized strategies (e.g., AIStrategy).
- *
- * Features:
- * - AI-powered comment detection and extraction
- * - Automatic validation and deduplication
- * - Progress reporting for UI feedback
- * - Resource cleanup after extraction
- *
- * @example
- * ```typescript
- * const extractor = new CommentExtractor(pageController);
- * const comments = await extractor.extractWithAI(100, 'youtube.com', (progress, msg) => {
- *   // Handle progress updates
- * });
- * ```
- */
 export class CommentExtractor {
-  /**
-   * Creates a new CommentExtractor instance.
-   * @param pageController - PageController for DOM interactions
-   */
   constructor(private pageController: PageController) {}
 
-  /**
-   * Extracts comments from the current page using AI-powered discovery.
-   *
-   * This method uses AI to detect comment sections and extract structured
-   * comment data, including usernames, timestamps, likes, and content.
-   *
-   * @param maxComments - Maximum number of comments to extract
-   * @param platform - Platform identifier (e.g., 'youtube.com', 'reddit.com')
-   * @param onProgress - Optional callback for progress updates
-   * @returns Promise resolving to an array of validated comments
-   * @throws {ExtensionError} When extraction fails or is cancelled
-   *
-   * @example
-   * ```typescript
-   * const comments = await extractor.extractWithAI(
-   *   100,
-   *   'youtube.com',
-   *   (progress, message, stage, current, total) => {
-   *     updateUI({ progress, message, stage, current, total });
-   *   }
-   * );
-   * ```
-   */
-  async extractWithAI(
+  async extractWithRule(
     maxComments: number,
     platform: Platform,
     onProgress?: ProgressCallback,
@@ -78,23 +31,36 @@ export class CommentExtractor {
       maxReplyDepth,
     });
 
-    let strategy: import('./strategies/ExtractionStrategy').ExtractionStrategy | null = null;
-
+    // Resolve again when the queued task actually runs. A missing rule must
+    // never change a local extraction into an AI request.
+    let config: CrawlingConfig | null;
     try {
-      const hostname = getCurrentHostname();
-      const resp = await sendMessage<{ config: CrawlingConfig | null }>({
+      const response = await sendMessage<{ config?: CrawlingConfig | null; error?: unknown }>({
         type: MESSAGES.GET_CRAWLING_CONFIG,
-        payload: { domain: hostname },
+        payload: { domain: getCurrentHostname() },
       });
-
-      if (resp && resp.config) {
-        Logger.info('[CommentExtractor] Found valid crawling config. Using ConfiguredStrategy.');
-        strategy = new ConfiguredStrategy(this.pageController, resp.config);
-      } else {
-        Logger.info('[CommentExtractor] No config found. Using Legacy AIStrategy.');
-        strategy = new AIStrategy(this.pageController);
+      if (!response || response.error !== undefined || response.config === undefined) {
+        throw new Error('Invalid rule lookup response');
       }
-
+      config = response.config;
+    } catch (error) {
+      Logger.warn('[CommentExtractor] Rule lookup failed', { error });
+      throw new ExtensionError(
+        ErrorCode.STORAGE_READ_ERROR,
+        'Failed to read extraction rule',
+        {
+          messageKey: 'errors.storageReadError',
+        },
+        true,
+      );
+    }
+    if (!config) {
+      throw new ExtensionError(ErrorCode.INVALID_CONFIG, 'No extraction rule for this page', {
+        messageKey: 'errors.crawlingRuleMissing',
+      });
+    }
+    const strategy = new ConfiguredStrategy(this.pageController, config);
+    try {
       const validationBuffer = Math.min(
         EXTRACTION.VALIDATION_BUFFER_MAX,
         Math.max(
@@ -137,23 +103,10 @@ export class CommentExtractor {
 
       return limitedComments;
     } finally {
-      // Ensure strategy resources are cleaned up
-      if (strategy?.cleanup) {
-        try {
-          strategy.cleanup();
-        } catch (cleanupError) {
-          Logger.warn('[CommentExtractor] Strategy cleanup failed', { error: cleanupError });
-        }
-      }
+      strategy.cleanup();
     }
   }
 
-  /**
-   * Validate and clean extracted comments
-   * @param comments - Raw comments from AI
-   * @param platform - Platform name
-   * @returns Validated comments
-   */
   private validateComments(comments: Comment[], platform: Platform): Comment[] {
     return comments.reduce<Comment[]>((acc, comment) => {
       // Must have content

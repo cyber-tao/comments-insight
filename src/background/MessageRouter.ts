@@ -8,6 +8,7 @@ import {
 import { Logger } from '../utils/logger';
 import { ErrorHandler, ExtensionError, ErrorCode, toExtensionErrorPayload } from '../utils/errors';
 import { MESSAGES } from '@/config/constants';
+import { isTaskSource } from './handlers/utils/task-completion';
 import { HandlerContext } from './handlers/types';
 import type { ServiceInstances } from './ServiceContainer';
 import { validateMessagePayload } from '@/utils/message-validation';
@@ -33,14 +34,12 @@ const CONTENT_ALLOWED_MESSAGE_TYPES = new Set<string>([
   MESSAGES.APPEND_SYSTEM_LOG,
   MESSAGES.GET_SETTINGS,
   MESSAGES.GET_CRAWLING_CONFIG,
-  MESSAGES.SAVE_CRAWLING_CONFIG,
   MESSAGES.UPDATE_FIELD_VALIDATION,
   MESSAGES.CACHE_SELECTOR,
   MESSAGES.EXTRACTION_PROGRESS,
   MESSAGES.EXTRACTION_COMPLETED,
   MESSAGES.CONFIG_GENERATION_COMPLETED,
   MESSAGES.AI_ANALYZE_STRUCTURE,
-  MESSAGES.AI_EXTRACT_CONTENT,
   MESSAGES.GENERATE_CRAWLING_CONFIG,
 ]);
 const KNOWN_MESSAGE_TYPES = new Set<string>(
@@ -121,18 +120,32 @@ type HandlerFunction<T extends Message = Message> = {
   bivarianceHack: (message: T, context: HandlerContext) => Promise<unknown> | unknown;
 }['bivarianceHack'];
 
+// Covers the content bridge's 1 + 2 + 4 second reconnect backoff.
+const REPLAY_WINDOW_MS = 10_000;
+const MAX_REPLAYS = 24;
+const MAX_REPLAY_BYTES = 256 * 1024;
+
+interface ActiveRequest {
+  taskId: string;
+  promise: Promise<unknown>;
+  controller: AbortController;
+  ports: Set<chrome.runtime.Port>;
+}
+interface CompletedRequest {
+  taskId: string;
+  result: string;
+  dispose: () => void;
+}
+
 /**
  * MessageRouter handles all incoming messages and routes them
  * to the appropriate service using a registry pattern
  */
 export class MessageRouter {
   private handlers = new Map<MessageType, HandlerFunction>();
-  private portMessageInFlight = new Map<string, Promise<unknown>>();
-  private portRequestControllers = new Map<string, AbortController>();
-  private portActivity = new Map<
-    string,
-    { ports: Set<chrome.runtime.Port>; timer: ReturnType<typeof setInterval> }
-  >();
+  private activeRequests = new Map<string, ActiveRequest>();
+  private completedRequests = new Map<string, CompletedRequest>();
+  private replayBytes = 0;
   private readyPromise?: Promise<unknown>;
 
   private context: Omit<HandlerContext, 'sender'>;
@@ -171,7 +184,6 @@ export class MessageRouter {
       configGenerationHandlers.handleStartConfigGeneration,
     );
     this.register(MESSAGES.AI_ANALYZE_STRUCTURE, analysisHandlers.handleAIAnalyzeStructure);
-    this.register(MESSAGES.AI_EXTRACT_CONTENT, analysisHandlers.handleAIExtractContent);
     this.register(
       MESSAGES.GENERATE_CRAWLING_CONFIG,
       configGenerationHandlers.handleGenerateCrawlingConfig,
@@ -191,7 +203,6 @@ export class MessageRouter {
     this.register(MESSAGES.IMPORT_SETTINGS, settingsHandlers.handleImportSettings);
     this.register(MESSAGES.CACHE_SELECTOR, settingsHandlers.handleCacheSelector);
     this.register(MESSAGES.GET_CRAWLING_CONFIG, settingsHandlers.handleGetCrawlingConfig);
-    this.register(MESSAGES.SAVE_CRAWLING_CONFIG, settingsHandlers.handleSaveCrawlingConfig);
     this.register(MESSAGES.UPDATE_FIELD_VALIDATION, settingsHandlers.handleUpdateFieldValidation);
     this.register(
       MESSAGES.GET_CRAWLING_CONFIG_UPDATE_STATE,
@@ -226,80 +237,144 @@ export class MessageRouter {
   }
 
   handlePortDisconnect(port: chrome.runtime.Port): void {
-    for (const activity of this.portActivity.values()) {
+    for (const activity of this.activeRequests.values()) {
       activity.ports.delete(port);
     }
   }
 
-  /**
-   * Handle message from a long-lived port connection
-   * @param port - Chrome runtime port
-   * @param message - Port message with correlation ID
-   */
-  async handlePortMessage(port: chrome.runtime.Port, message: AIBridgeMessage): Promise<void> {
-    await this.ensureReady();
-    const correlationId = message.id;
-    if (typeof correlationId !== 'string' || correlationId.length === 0) {
-      const error = new ExtensionError(
-        ErrorCode.VALIDATION_ERROR,
-        'Port message correlation ID is required',
+  private releaseTaskRequests(taskId: string): void {
+    for (const entry of this.completedRequests.values()) {
+      if (entry.taskId === taskId) entry.dispose();
+    }
+    for (const entry of this.activeRequests.values()) {
+      if (entry.taskId === taskId) entry.controller.abort();
+    }
+  }
+
+  private rememberResult(
+    key: string,
+    taskId: string,
+    response: unknown,
+    signal: AbortSignal,
+  ): void {
+    if (signal.aborted || this.context.taskManager.getTask(taskId)?.status !== 'running') return;
+    const result = JSON.stringify(response);
+    if (!result) return;
+    const bytes = new TextEncoder().encode(key + taskId + result).byteLength;
+    if (bytes > MAX_REPLAY_BYTES) return;
+    while (
+      this.completedRequests.size >= MAX_REPLAYS ||
+      this.replayBytes + bytes > MAX_REPLAY_BYTES
+    ) {
+      this.completedRequests.values().next().value!.dispose();
+    }
+    const dispose = () => {
+      clearTimeout(timer);
+      signal.removeEventListener('abort', dispose);
+      if (this.completedRequests.delete(key)) this.replayBytes -= bytes;
+    };
+    const timer = setTimeout(dispose, REPLAY_WINDOW_MS);
+    signal.addEventListener('abort', dispose, { once: true });
+    this.completedRequests.set(key, { taskId, result, dispose });
+    this.replayBytes += bytes;
+  }
+
+  private configSignal(taskId: string, sender: chrome.runtime.MessageSender): AbortSignal {
+    const task = this.context.taskManager.getTask(taskId);
+    const signal = this.context.taskManager.getAbortSignal(taskId);
+    if (
+      !task ||
+      task.type !== 'config' ||
+      task.status !== 'running' ||
+      !task.sourceDocumentId ||
+      !isTaskSource(task, sender) ||
+      !signal ||
+      signal.aborted
+    ) {
+      throw new ExtensionError(
+        ErrorCode.TASK_NOT_FOUND,
+        'No active rule generation for this document',
       );
-      Logger.error('[MessageRouter] Port message handling failed', { error, type: message.type });
-      port.postMessage({ id: correlationId, response: { error: toExtensionErrorPayload(error) } });
-      return;
     }
+    return signal;
+  }
 
-    if (message.type === PORT_CANCEL_MESSAGE_TYPE) {
-      this.portRequestControllers.get(correlationId)?.abort();
-      return;
-    }
-
-    let responsePromise = this.portMessageInFlight.get(correlationId);
-    let controller = this.portRequestControllers.get(correlationId);
+  async handlePortMessage(port: chrome.runtime.Port, message: AIBridgeMessage): Promise<void> {
+    const id = message.id;
     try {
-      if (!responsePromise) {
-        controller = new AbortController();
-        responsePromise = this.handleMessage(toMessage(message), ensurePortSender(port.sender), {
-          requestSignal: controller.signal,
-        });
-        this.portRequestControllers.set(correlationId, controller);
-        this.portMessageInFlight.set(correlationId, responsePromise);
+      await this.ensureReady();
+      if (typeof id !== 'string' || !id.length) {
+        throw new ExtensionError(
+          ErrorCode.VALIDATION_ERROR,
+          'Port message correlation ID is required',
+        );
+      }
+      const sender = ensurePortSender(port.sender);
+      const key = JSON.stringify([sender.tab?.id, sender.documentId, id]);
+      if (message.type === PORT_CANCEL_MESSAGE_TYPE) {
+        this.completedRequests.get(key)?.dispose();
+        this.activeRequests.get(key)?.controller.abort();
+        return;
+      }
+
+      const request = toMessage(message);
+      if (
+        request.type !== MESSAGES.AI_ANALYZE_STRUCTURE &&
+        request.type !== MESSAGES.GENERATE_CRAWLING_CONFIG
+      ) {
+        const response = await this.handleMessage(request, sender);
+        port.postMessage({ id, response });
+        return;
+      }
+      const taskId = request.payload?.taskId;
+      const signal = this.configSignal(taskId, sender);
+      const completed = this.completedRequests.get(key);
+      if (completed && completed.taskId === taskId) {
+        port.postMessage({ id, response: JSON.parse(completed.result) });
+        return;
+      }
+      completed?.dispose();
+      let active = this.activeRequests.get(key);
+      if (active && active.taskId !== taskId) {
+        throw new ExtensionError(ErrorCode.VALIDATION_ERROR, 'Request ID belongs to another task');
+      }
+      if (!active) {
+        const controller = new AbortController();
         const ports = new Set<chrome.runtime.Port>();
         const timer = setInterval(() => {
           for (const target of ports) {
             try {
-              target.postMessage({ id: correlationId, type: PORT_ACTIVITY_MESSAGE_TYPE });
+              target.postMessage({ id, type: PORT_ACTIVITY_MESSAGE_TYPE });
             } catch {
               ports.delete(target);
             }
           }
         }, 1000);
-        this.portActivity.set(correlationId, { ports, timer });
+        const promise = this.handleMessage(request, sender, { requestSignal: controller.signal })
+          .catch((error) => ({ error: toExtensionErrorPayload(error) }))
+          .then((response) => {
+            if (!controller.signal.aborted) this.rememberResult(key, taskId, response, signal);
+            return response;
+          })
+          .finally(() => {
+            clearInterval(timer);
+            this.activeRequests.delete(key);
+          });
+        active = { taskId, promise, ports, controller };
+        this.activeRequests.set(key, active);
       }
-      this.portActivity.get(correlationId)?.ports.add(port);
-
-      const response = await responsePromise;
-      port.postMessage({ id: correlationId, response });
+      active.ports.add(port);
+      const response = await active.promise;
+      if (active.ports.has(port)) port.postMessage({ id, response });
     } catch (error) {
       Logger.error('[MessageRouter] Port message handling failed', { error, type: message.type });
-      const response = { error: toExtensionErrorPayload(error) };
       try {
-        port.postMessage({ id: correlationId, response });
+        port.postMessage({ id, response: { error: toExtensionErrorPayload(error) } });
       } catch (postError) {
         Logger.debug('[MessageRouter] Port disconnected before error response', {
           error: postError,
-          correlationId,
+          id,
         });
-      }
-    } finally {
-      if (this.portMessageInFlight.get(correlationId) === responsePromise) {
-        const activity = this.portActivity.get(correlationId);
-        if (activity) clearInterval(activity.timer);
-        this.portActivity.delete(correlationId);
-        this.portMessageInFlight.delete(correlationId);
-      }
-      if (this.portRequestControllers.get(correlationId) === controller) {
-        this.portRequestControllers.delete(correlationId);
       }
     }
   }
@@ -350,10 +425,18 @@ export class MessageRouter {
       type: validatedMessage.type,
     });
 
+    let requestSignal = options.requestSignal;
+    if (
+      validatedMessage.type === MESSAGES.AI_ANALYZE_STRUCTURE ||
+      validatedMessage.type === MESSAGES.GENERATE_CRAWLING_CONFIG
+    ) {
+      const taskSignal = this.configSignal(validatedMessage.payload.taskId, sender);
+      requestSignal = requestSignal ? AbortSignal.any([taskSignal, requestSignal]) : taskSignal;
+    }
     const context: HandlerContext = {
       ...this.context,
       sender,
-      requestSignal: options.requestSignal,
+      requestSignal,
     };
 
     const handler = this.handlers.get(validatedMessage.type);
@@ -367,7 +450,13 @@ export class MessageRouter {
     }
 
     try {
-      return await handler(validatedMessage, context);
+      const result = await handler(validatedMessage, context);
+      if (validatedMessage.type === MESSAGES.CONFIG_GENERATION_COMPLETED) {
+        const { taskId } = validatedMessage.payload;
+        if (context.taskManager.getTask(taskId)?.status !== 'running')
+          this.releaseTaskRequests(taskId);
+      }
+      return result;
     } catch (error) {
       await ErrorHandler.handleError(
         error as Error,

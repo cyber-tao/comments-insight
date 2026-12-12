@@ -44,13 +44,17 @@ export class TimestampNormalizer {
         });
         const parsed = DataNormalizer.parseTimestampNormalizationResponse(response.content);
         if (parsed) {
-          for (const item of parsed) {
-            if (item.path && item.timestamp) {
-              const normalized = DataNormalizer.normalizeTimestampToMinute(item.timestamp);
-              if (normalized) {
-                normalizedMap.set(item.path, normalized);
-              }
+          const allowed = new Set(batch.map(({ path }) => path));
+          const seen = new Set<string>();
+          for (const { path, timestamp } of parsed) {
+            if (!allowed.has(path)) continue;
+            if (seen.has(path)) {
+              normalizedMap.delete(path);
+              continue;
             }
+            seen.add(path);
+            const normalized = DataNormalizer.normalizeTimestampToMinute(timestamp);
+            if (normalized) normalizedMap.set(path, normalized);
           }
         }
       } catch (error) {
@@ -95,7 +99,8 @@ export class TimestampNormalizer {
         signal,
       });
       const parsed = DataNormalizer.parseTimestampNormalizationResponse(response.content);
-      const match = parsed?.find((item) => item.path === '0');
+      const matches = parsed?.filter((item) => item.path === '0');
+      const match = matches?.length === 1 ? matches[0] : undefined;
       if (!match?.timestamp) {
         return timestamp;
       }

@@ -137,10 +137,6 @@ export function isExtractionActive(taskId?: string): boolean {
   return globalExtractionState.isActive(taskId);
 }
 
-export function getActiveExtractionTaskId(): string | null {
-  return globalExtractionState.getActiveTaskId();
-}
-
 export function resetExtractionState(): void {
   globalExtractionState.reset();
 }

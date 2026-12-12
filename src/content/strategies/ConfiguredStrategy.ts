@@ -23,7 +23,6 @@ import {
   LIMITS,
   LIKES,
   ANALYSIS_FORMAT,
-  REGEX,
 } from '@/config/constants';
 import { sendMessage } from '@/utils/chrome-message';
 import {
@@ -39,11 +38,21 @@ import {
   readFieldValue,
 } from '../utils/selector-rule';
 import { createYieldBudget } from '../utils/yield';
+import { crawlingConfigsFingerprint } from '@/utils/crawling-config';
 import { generateCommentHash } from '@/utils/comment-hash';
 import { checkAborted, abortableDelay } from '../utils/abort';
 
 const YOUTUBE_COMMENTS_SECTION = 'ytd-comments#comments';
 const IDENTITY_ATTRIBUTES = ['id', 'data-id', 'data-comment-id', 'thingid', 'data-fullname'];
+const LIKE_UNITS: Record<string, number> = {
+  k: LIKES.MULTIPLIER_K,
+  m: LIKES.MULTIPLIER_M,
+  千: 1_000,
+  万: 10_000,
+  萬: 10_000,
+  亿: 100_000_000,
+  億: 100_000_000,
+};
 
 interface ExtractionBudget {
   maxComments: number;
@@ -1485,7 +1494,11 @@ export class ConfiguredStrategy implements ExtractionStrategy {
 
     sendMessage({
       type: MESSAGES.UPDATE_FIELD_VALIDATION,
-      payload: { domain: this.config.domain, fieldValidation: validation },
+      payload: {
+        domain: this.config.domain,
+        fieldValidation: validation,
+        expectedRuleFingerprint: crawlingConfigsFingerprint([this.config]),
+      },
     }).catch((err) => {
       Logger.warn('[ConfiguredStrategy] Failed to save field validation', { error: err });
     });
@@ -1494,13 +1507,21 @@ export class ConfiguredStrategy implements ExtractionStrategy {
   }
 
   private parseLikes(likesStr: string): number {
-    const clean = likesStr.replace(REGEX.LIKES_SANITIZE, '').toLowerCase();
-    let multiplier = 1;
-    if (clean.includes('k')) multiplier = LIKES.MULTIPLIER_K;
-    if (clean.includes('m')) multiplier = LIKES.MULTIPLIER_M;
-
-    const val = parseFloat(clean);
-    return isNaN(val) ? 0 : Math.floor(val * multiplier);
+    // CJK labels can touch the count. Avoid digits inside ASCII identifiers
+    // and distinguish a compact suffix from the "k" in "likes".
+    const match = likesStr
+      .normalize('NFKC')
+      .match(
+        /(?:^|[^\w.,+-])(\d{1,3}(?:[ ,]\d{3})+(?:\.\d+)?|\d+(?:[.,]\d+)?)\s*([千万萬亿億km])?(?![\w.,])/iu,
+      );
+    if (!match) return 0;
+    const unit = match[2]?.toLowerCase();
+    const number = match[1].replaceAll(' ', '');
+    const grouped = /^\d{1,3}(?:,\d{3})+(?:\.\d+)?$/.test(number);
+    const value = Number(grouped ? number.replaceAll(',', '') : number.replace(',', '.'));
+    const multiplier = unit ? LIKE_UNITS[unit] : 1;
+    const result = Math.round(value * multiplier);
+    return Number.isSafeInteger(result) ? result : 0;
   }
 
   private async waitForReplies(

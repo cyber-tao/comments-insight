@@ -13,6 +13,10 @@ import { ExtensionError, ErrorCode } from '../../src/utils/errors';
 import { STORAGE, TIMEOUT, TEXT } from '../../src/config/constants';
 import { TaskManager } from '../../src/background/TaskManager';
 import type { NotificationService } from '../../src/background/NotificationService';
+import { handleCancelTask } from '@/background/handlers/task';
+import { CrawlingConfigStore } from '@/background/storage/CrawlingConfigStore';
+import { SettingsStore, DEFAULT_SETTINGS } from '@/background/storage/SettingsStore';
+import type { EncryptionService } from '@/background/storage/EncryptionService';
 import type { Comment, Task } from '../../src/types';
 
 type TabRemoveInfo = { windowId: number; isWindowClosing: boolean };
@@ -89,6 +93,7 @@ function createMockContext(overrides: Partial<HandlerContext> = {}): HandlerCont
       getTask: vi.fn().mockReturnValue({ type: 'extract', status: 'running', maxComments: 100 }),
       bindSourceDocument: vi.fn().mockResolvedValue(undefined),
       abortTask: vi.fn(),
+      isRuleCommitting: vi.fn().mockReturnValue(false),
       getAbortSignal: vi.fn().mockReturnValue(undefined),
       recoverInterruptedTask: vi.fn().mockReturnValue(undefined),
       getAllTasks: vi.fn().mockReturnValue([]),
@@ -98,6 +103,7 @@ function createMockContext(overrides: Partial<HandlerContext> = {}): HandlerCont
     settingsStore: {
       getSettings: vi.fn().mockResolvedValue({
         maxComments: 100,
+        crawlingConfigs: [],
         normalizeTimestamps: false,
       }),
     },
@@ -497,7 +503,174 @@ describe('extraction handlers', () => {
     });
   });
 
+  describe('rule generation commit', () => {
+    it.each(['success', 'cancel', 'navigated', 'edited', 'writeFailed'] as const)(
+      'preserves task and rule ownership on %s',
+      async (scenario) => {
+        vi.useFakeTimers();
+        const encryption = {
+          ensureEncryptionReady: vi.fn().mockResolvedValue(undefined),
+          decrypt: vi.fn().mockResolvedValue(''),
+        } as unknown as EncryptionService;
+        const generated = {
+          ...structuredClone(DEFAULT_SETTINGS.crawlingConfigs[0]),
+          domain: 'example.com',
+          id: 'generated',
+        };
+        const original = {
+          ...generated,
+          id: 'original',
+          container: { type: 'css' as const, selector: '#original' },
+        };
+        const manual = {
+          ...generated,
+          id: 'new-edit',
+          container: { type: 'css' as const, selector: '#manual' },
+        };
+        let stored = { crawlingConfigs: [original] };
+        const gate = deferred<void>();
+        const ready = deferred<void>();
+        const submitted = deferred<void>();
+        const written = deferred<void>();
+        mockStorageGet.mockImplementation(async () => ({
+          [STORAGE.SETTINGS_KEY]: structuredClone(stored),
+        }));
+        mockStorageSet.mockImplementation(async (change) => {
+          submitted.resolve();
+          if (scenario === 'writeFailed') throw new Error('storage unavailable');
+          await written.promise;
+          stored = structuredClone(change[STORAGE.SETTINGS_KEY]);
+        });
+        const taskManager = new TaskManager({
+          showTaskCompleted: vi.fn(),
+          showTaskFailed: vi.fn(),
+        } as unknown as NotificationService);
+        const settingsStore = new SettingsStore(encryption);
+        const context = createMockContext({
+          taskManager,
+          settingsStore,
+          crawlingConfigStore: new CrawlingConfigStore(settingsStore),
+          crawlingConfigUpdateService: {
+            reconcileWithLocalConfigs: vi.fn(),
+          } as unknown as HandlerContext['crawlingConfigUpdateService'],
+          sender: {
+            tab: { id: 1, url: sourceUrl } as chrome.tabs.Tab,
+            documentId: sourceDocumentId,
+            url: sourceUrl,
+            frameId: 0,
+          },
+        });
+        const { taskId } = await handleStartConfigGeneration(
+          { type: 'START_CONFIG_GENERATION', payload: { url: sourceUrl, tabId: 1 } },
+          context,
+        );
+        await flushMicrotasks(24);
+        const message = {
+          type: 'CONFIG_GENERATION_COMPLETED' as const,
+          payload: { taskId, success: true, config: generated },
+        };
+        await expect(
+          handleConfigGenerationCompleted(message, {
+            ...context,
+            sender: { ...context.sender, documentId: 'different-document' },
+          }),
+        ).resolves.toEqual({ success: false });
+        expect(mockStorageSet).not.toHaveBeenCalled();
+        expect(taskManager.getTask(taskId)?.status).toBe('running');
+        vi.mocked(encryption.ensureEncryptionReady).mockImplementationOnce(async () => {
+          ready.resolve();
+          await gate.promise;
+        });
+        const pending = handleConfigGenerationCompleted(message, context);
+        await ready.promise;
+        if (scenario === 'cancel') await taskManager.cancelTask(taskId);
+        if (scenario === 'navigated')
+          for (const listener of tabUpdatedListeners) listener(1, { url: sourceUrl + 'moved' });
+        if (scenario === 'edited') stored = { crawlingConfigs: [manual] };
+        gate.resolve();
+        if (scenario === 'success') {
+          await submitted.promise;
+          await expect(taskManager.cancelTask(taskId)).resolves.toBe(false);
+        }
+        written.resolve();
+        const response = await pending;
+        await vi.advanceTimersByTimeAsync(1100);
+        expect(response.success).toBe(scenario === 'success');
+        expect(taskManager.getTask(taskId)?.status).toBe(
+          scenario === 'success' ? 'completed' : 'failed',
+        );
+        expect(stored.crawlingConfigs[0].id).toBe(
+          scenario === 'success' ? 'generated' : scenario === 'edited' ? 'new-edit' : 'original',
+        );
+        if (scenario === 'success') {
+          expect(
+            context.crawlingConfigUpdateService.reconcileWithLocalConfigs,
+          ).toHaveBeenCalledOnce();
+          expect(
+            (
+              await new CrawlingConfigStore(new SettingsStore(encryption)).getCrawlingConfig(
+                'example.com',
+              )
+            )?.id,
+          ).toBe('generated');
+        } else {
+          expect(
+            context.crawlingConfigUpdateService.reconcileWithLocalConfigs,
+          ).not.toHaveBeenCalled();
+        }
+      },
+    );
+  });
+
   describe('restored completion lifecycle', () => {
+    it('checks the reported URL before reserving a queue slot for recovery', async () => {
+      const context = await createRestartedContext(sourceDocumentId);
+      const result = await handleExtractionCompleted(
+        {
+          ...restoredCompletion,
+          payload: {
+            ...restoredCompletion.payload,
+            postInfo: { url: 'https://example.com/somewhere-else' },
+          },
+        },
+        context,
+      );
+      expect(result).toEqual({ success: false });
+      expect(context.taskManager.getTask('task_restored')?.status).toBe('failed');
+      expect(context.taskManager.getAbortSignal('task_restored')).toBeUndefined();
+    });
+    it.each(['extract', 'config'] as const)(
+      'persists a cancellation before %s recovery and rejects late completions',
+      async (type) => {
+        const context = await createRestartedContext(sourceDocumentId);
+        const { taskManager } = context;
+        taskManager.getTask('task_restored')!.type = type;
+        await expect(
+          handleCancelTask({ type: 'CANCEL_TASK', payload: { taskId: 'task_restored' } }, context),
+        ).resolves.toEqual({ success: true });
+        const persisted = structuredClone(lastPersistedState());
+        expect(persisted.tasks[0]).toMatchObject({ cancelledByUser: true, status: 'failed' });
+        expect(persisted.tasks[0].interruptedByRestart).toBeUndefined();
+        mockStorageGet.mockResolvedValueOnce({ [STORAGE.TASK_STATE_KEY]: persisted });
+        await taskManager.initialize();
+        for (const success of [true, false]) {
+          const payload = { ...restoredCompletion.payload, success };
+          const result =
+            type === 'extract'
+              ? await handleExtractionCompleted({ type: 'EXTRACTION_COMPLETED', payload }, context)
+              : await handleConfigGenerationCompleted(
+                  { type: 'CONFIG_GENERATION_COMPLETED', payload },
+                  context,
+                );
+          expect(result).toEqual({ success: false });
+        }
+        expect(context.historyStore.createHistory).not.toHaveBeenCalled();
+        const next = taskManager.createTask('analyze', sourceUrl, 'example.com');
+        taskManager.setExecutor(next, async () => ({}));
+        await vi.waitFor(() => expect(taskManager.getTask(next)?.status).toBe('completed'));
+      },
+    );
+
     it('aborts restored normalization and releases its slot before the normalizer settles', async () => {
       const context = await createRestartedContext();
       const normalization = gateNormalization(context);

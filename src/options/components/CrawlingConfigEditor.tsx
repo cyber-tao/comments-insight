@@ -41,6 +41,7 @@ interface Props {
   onChange: (config: CrawlingConfig) => void;
   onCancel: () => void;
   onSave: () => void;
+  compareLatest?: boolean;
 }
 
 const ValidationIndicator: React.FC<{
@@ -70,33 +71,40 @@ const ValidationIndicator: React.FC<{
 
 const SelectorInput: React.FC<{
   label: string;
+  fieldLabel?: string;
   rule: SelectorRule;
   onChange: (rule: SelectorRule) => void;
   className?: string;
   validationStatus?: FieldValidationStatus;
-}> = ({ label, rule, onChange, className, validationStatus }) => {
+}> = ({ label, fieldLabel, rule, onChange, className, validationStatus }) => {
   const { t } = useTranslation();
+  const id = React.useId();
+  const accessibleName = fieldLabel || label;
   return (
     <div className={`flex flex-col gap-1 ${className}`}>
-      <label
-        className="text-sm font-medium flex items-center gap-1.5"
-        style={{ color: 'var(--text-secondary)' }}
-      >
-        {label}
-        <ValidationIndicator status={validationStatus} />
-      </label>
+      {label && (
+        <label
+          htmlFor={id}
+          className="text-sm font-medium flex items-center gap-1.5"
+          style={{ color: 'var(--text-secondary)' }}
+        >
+          {label}
+          <ValidationIndicator status={validationStatus} />
+        </label>
+      )}
       <div className="flex gap-2">
         <input
+          id={id}
           type="text"
           value={rule.selector}
           onChange={(e) => onChange({ ...rule, selector: e.target.value })}
           className="flex-1 p-2 border rounded text-sm font-mono theme-input"
           placeholder={t('options.crawlingConfigs.selectorExample')}
-          aria-label={label || t('options.crawlingConfigs.selector')}
+          aria-label={accessibleName}
         />
         <select
           value={rule.type}
-          aria-label={t('options.crawlingConfigs.selectorType')}
+          aria-label={`${accessibleName} · ${t('options.crawlingConfigs.selectorType')}`}
           onChange={(e) => onChange({ ...rule, type: e.target.value as 'css' | 'xpath' })}
           className="p-2 border rounded text-sm theme-input"
         >
@@ -109,10 +117,11 @@ const SelectorInput: React.FC<{
 };
 
 const FieldEditor: React.FC<{
+  section: string;
   fields: FieldSelector[];
   onChange: (fields: FieldSelector[]) => void;
   fieldValidation?: Record<string, FieldValidationStatus>;
-}> = ({ fields, onChange, fieldValidation }) => {
+}> = ({ section, fields, onChange, fieldValidation }) => {
   const { t } = useTranslation();
   const updateField = (index: number, updates: Partial<FieldSelector>) => {
     const newFields = [...fields];
@@ -126,39 +135,54 @@ const FieldEditor: React.FC<{
 
   return (
     <div className="space-y-3 pl-4 border-l-2" style={{ borderColor: 'var(--border-secondary)' }}>
-      {fields.map((field, idx) => (
-        <div key={field.name} className="grid grid-cols-12 gap-2 items-start">
-          <div className="col-span-2 pt-2 flex items-center gap-1">
-            <span
-              className="text-xs font-semibold uppercase"
-              style={{ color: 'var(--text-muted)' }}
-            >
-              {Object.prototype.hasOwnProperty.call(FIELD_LABELS, field.name)
-                ? t(FIELD_LABELS[field.name as keyof typeof FIELD_LABELS])
-                : field.name}
-            </span>
-            <ValidationIndicator status={fieldValidation?.[field.name]} />
+      {fields.map((field, idx) => {
+        const name = Object.prototype.hasOwnProperty.call(FIELD_LABELS, field.name)
+          ? t(FIELD_LABELS[field.name as keyof typeof FIELD_LABELS])
+          : field.name;
+        const fieldLabel = `${section} · ${name}`;
+        return (
+          <div key={field.name} className="grid grid-cols-12 gap-2 items-start">
+            <div className="col-span-2 pt-2 flex items-center gap-1">
+              <span
+                className="text-xs font-semibold uppercase"
+                style={{ color: 'var(--text-muted)' }}
+              >
+                {name}
+              </span>
+              <ValidationIndicator status={fieldValidation?.[field.name]} />
+            </div>
+            <div className="col-span-7">
+              <SelectorInput
+                label=""
+                fieldLabel={fieldLabel}
+                rule={field.rule}
+                onChange={(r) => updateRule(idx, r)}
+              />
+            </div>
+            <div className="col-span-3">
+              <input
+                type="text"
+                value={field.attribute || ''}
+                onChange={(e) => updateField(idx, { attribute: e.target.value })}
+                className="w-full p-2 border rounded text-sm font-mono mt-0.5 theme-input"
+                placeholder={t('options.crawlingConfigs.optionalAttribute')}
+                aria-label={`${fieldLabel} · ${t('options.crawlingConfigs.optionalAttribute')}`}
+              />
+            </div>
           </div>
-          <div className="col-span-7">
-            <SelectorInput label="" rule={field.rule} onChange={(r) => updateRule(idx, r)} />
-          </div>
-          <div className="col-span-3">
-            <input
-              type="text"
-              value={field.attribute || ''}
-              onChange={(e) => updateField(idx, { attribute: e.target.value })}
-              className="w-full p-2 border rounded text-sm font-mono mt-0.5 theme-input"
-              placeholder={t('options.crawlingConfigs.optionalAttribute')}
-              aria-label={t('options.crawlingConfigs.optionalAttribute')}
-            />
-          </div>
-        </div>
-      ))}
+        );
+      })}
     </div>
   );
 };
 
-export const CrawlingConfigEditor: React.FC<Props> = ({ config, onChange, onCancel, onSave }) => {
+export const CrawlingConfigEditor: React.FC<Props> = ({
+  config,
+  onChange,
+  onCancel,
+  onSave,
+  compareLatest,
+}) => {
   const { t } = useTranslation();
   const fv = config.fieldValidation;
 
@@ -195,9 +219,11 @@ export const CrawlingConfigEditor: React.FC<Props> = ({ config, onChange, onCanc
           <button
             onClick={onSave}
             className="px-3 py-1 rounded text-white"
-            style={{ backgroundColor: 'var(--accent-primary)' }}
+            style={{ backgroundColor: 'var(--accent-primary-fill)' }}
           >
-            {t('options.crawlingConfigs.saveChanges')}
+            {compareLatest
+              ? t('options.crawlingConfigs.compareLatest')
+              : t('options.crawlingConfigs.saveChanges')}
           </button>
         </div>
       </div>
@@ -206,12 +232,14 @@ export const CrawlingConfigEditor: React.FC<Props> = ({ config, onChange, onCanc
       <section className="space-y-4">
         <div>
           <label
+            htmlFor="crawling-config-domain"
             className="text-sm font-medium block mb-1"
             style={{ color: 'var(--text-secondary)' }}
           >
             {t('options.crawlingConfigs.domain')}
           </label>
           <input
+            id="crawling-config-domain"
             type="text"
             value={config.domain}
             onChange={(e) => onChange({ ...config, domain: e.target.value })}
@@ -264,6 +292,7 @@ export const CrawlingConfigEditor: React.FC<Props> = ({ config, onChange, onCanc
               {t('options.crawlingConfigs.fieldsExtraction')}
             </label>
             <FieldEditor
+              section={t('options.crawlingConfigs.commentSection')}
               fields={normalizeFields(config.fields)}
               onChange={handleFieldsChange}
               fieldValidation={fv}
@@ -358,6 +387,7 @@ export const CrawlingConfigEditor: React.FC<Props> = ({ config, onChange, onCanc
                 {t('options.crawlingConfigs.replyFields')}
               </label>
               <FieldEditor
+                section={t('options.crawlingConfigs.repliesSection')}
                 fields={normalizeFields(config.replies.fields)}
                 onChange={(f) => handleRepliesChange({ ...config.replies!, fields: f })}
               />

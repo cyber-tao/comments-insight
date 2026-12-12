@@ -87,6 +87,25 @@ describe('ModalDialog', () => {
     expect(onClose).toHaveBeenCalledOnce();
   });
 
+  it('locks dismissals during save without closing and reopening the same dialog', () => {
+    const onClose = vi.fn();
+    const renderDialog = (busy: boolean) => (
+      <ModalDialog open closedBy={busy ? 'none' : 'any'} onClose={onClose}>
+        <div>Draft</div>
+      </ModalDialog>
+    );
+    const { rerender } = render(renderDialog(false));
+    const dialog = screen.getByRole('dialog') as HTMLDialogElement;
+    const close = vi.spyOn(dialog, 'close');
+    rerender(renderDialog(true));
+    expect(dialog.getAttribute('closedby')).toBe('none');
+    rerender(renderDialog(false));
+    expect(dialog.getAttribute('closedby')).toBe('any');
+    expect(dialog.open).toBe(true);
+    expect(close).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
   it('prevents native cancel and light-dismiss when closedBy is none', () => {
     const onClose = vi.fn();
     render(

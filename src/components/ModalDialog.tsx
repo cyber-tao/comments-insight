@@ -45,13 +45,18 @@ export const ModalDialog: React.FC<ModalDialogProps> = ({
   const onCloseRef = React.useRef(onClose);
   onCloseRef.current = onClose;
 
+  // Lock or unlock dismissals during a save without closing the top-layer
+  // dialog. A close/reopen cycle would lose focus and enqueue a native close.
+  React.useEffect(() => {
+    if (open) dialogRef.current?.setAttribute('closedby', closedBy);
+  }, [open, closedBy]);
+
   React.useEffect(() => {
     const dialog = dialogRef.current;
     if (!open || !dialog) {
       return;
     }
 
-    dialog.setAttribute('closedby', closedBy);
     if (!dialog.open) {
       dialog.showModal();
     }
@@ -64,7 +69,7 @@ export const ModalDialog: React.FC<ModalDialogProps> = ({
       }
       dialog.returnValue = '';
     };
-  }, [open, closedBy]);
+  }, [open]);
 
   if (!open) {
     return null;
@@ -86,7 +91,7 @@ export const ModalDialog: React.FC<ModalDialogProps> = ({
   const handleClose = (event: React.SyntheticEvent<HTMLDialogElement>): void => {
     event.currentTarget.returnValue = '';
     pointerDownOutsideRef.current = false;
-    if (!closingFromPropRef.current) {
+    if (!event.currentTarget.open && !closingFromPropRef.current) {
       onCloseRef.current();
     }
   };

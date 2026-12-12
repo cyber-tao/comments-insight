@@ -1,9 +1,13 @@
 import { z } from 'zod';
 import type { Message, ProgressStage } from '@/types';
 import { ExtensionError, ErrorCode } from './errors';
-import { aiProtocolSchema, settingsPatchSchema } from '@/utils/storage-validation';
+import {
+  aiProtocolSchema,
+  crawlingConfigSchema,
+  settingsPatchSchema,
+} from '@/utils/storage-validation';
 import { AI, ANALYSIS_FORMAT, UI_LIMITS } from '@/config/constants';
-import { isWithinValidationBudget, VALIDATION_BUDGET } from '@/utils/validation-budget';
+import { isWithinValidationBudget } from '@/utils/validation-budget';
 
 const nonEmptyString = z.string().trim().min(1);
 const looseObjectSchema = z.object({}).passthrough();
@@ -80,14 +84,8 @@ const messagePayloadSchemas: Record<Message['type'], z.ZodTypeAny> = {
   GET_CRAWLING_CONFIG: z.object({
     domain: nonEmptyString,
   }),
-  SAVE_CRAWLING_CONFIG: z.object({
-    config: z
-      .object({
-        domain: nonEmptyString,
-      })
-      .passthrough(),
-  }),
   UPDATE_FIELD_VALIDATION: z.object({
+    expectedRuleFingerprint: nonEmptyString,
     domain: nonEmptyString,
     fieldValidation: z.record(nonEmptyString, z.enum(['success', 'failed'])),
   }),
@@ -100,6 +98,7 @@ const messagePayloadSchemas: Record<Message['type'], z.ZodTypeAny> = {
   DISMISS_CRAWLING_CONFIG_UPDATE: z
     .object({
       dismissRemaining: z.boolean().optional(),
+      expectedRemoteFingerprint: nonEmptyString.optional(),
     })
     .optional(),
   START_EXTRACTION: z.object({
@@ -156,28 +155,34 @@ const messagePayloadSchemas: Record<Message['type'], z.ZodTypeAny> = {
     error: z.string().optional(),
     errorKey: nonEmptyString.optional(),
   }),
-  CONFIG_GENERATION_COMPLETED: z.object({
-    taskId: nonEmptyString,
-    success: z.boolean(),
-    error: z.string().optional(),
-    errorKey: nonEmptyString.optional(),
-  }),
-  START_ANALYSIS: z.object({
-    comments: z.array(coreCommentSchema).max(UI_LIMITS.MAX_COMMENTS_MAX),
-    historyId: nonEmptyString.optional(),
-    promptTemplate: z.string().optional(),
-    language: z.string().optional(),
-    metadata: looseObjectSchema.optional(),
-  }),
+  CONFIG_GENERATION_COMPLETED: z
+    .object({
+      config: crawlingConfigSchema.optional(),
+      taskId: nonEmptyString,
+      success: z.boolean(),
+      error: z.string().optional(),
+      errorKey: nonEmptyString.optional(),
+    })
+    .refine((payload) => !payload.success || !!payload.config, {
+      message: 'A successful generation must include its rule',
+    }),
+  START_ANALYSIS: z
+    .object({
+      comments: z.array(coreCommentSchema).max(UI_LIMITS.MAX_COMMENTS_MAX).optional(),
+      historyId: nonEmptyString.optional(),
+      promptTemplate: z.string().optional(),
+      language: z.string().optional(),
+      metadata: looseObjectSchema.optional(),
+    })
+    .refine(({ comments, historyId }) => Boolean(historyId || comments?.length), {
+      message: 'A history ID or non-empty comments array is required',
+    }),
   GENERATE_DYNAMIC_REPORT: z.object({
     historyId: nonEmptyString,
   }),
   AI_ANALYZE_STRUCTURE: z.object({
     prompt: nonEmptyString,
-  }),
-  AI_EXTRACT_CONTENT: z.object({
-    chunks: z.array(z.string()).max(VALIDATION_BUDGET.maxArrayLength).min(1),
-    systemPrompt: z.string().optional(),
+    taskId: nonEmptyString,
   }),
   GET_TASK_STATUS: z
     .object({
@@ -198,6 +203,7 @@ const messagePayloadSchemas: Record<Message['type'], z.ZodTypeAny> = {
     .optional(),
   GET_HISTORY_BY_URL: z.object({
     url: nonEmptyString,
+    metadataOnly: z.boolean().optional(),
   }),
   DELETE_HISTORY: z.object({
     id: nonEmptyString,
@@ -224,6 +230,7 @@ const messagePayloadSchemas: Record<Message['type'], z.ZodTypeAny> = {
   EXPORT_DATA: historyExportSchema,
   GENERATE_CRAWLING_CONFIG: z.object({
     prompt: nonEmptyString,
+    taskId: nonEmptyString,
   }),
 };
 

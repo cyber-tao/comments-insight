@@ -63,7 +63,6 @@ vi.mock('../src/utils/logger', () => ({
 vi.mock('../src/utils/i18n', () => ({
   default: i18nMock,
   changeLanguage: i18nMock.changeLanguage,
-  loadLocaleResource: vi.fn(async () => undefined),
   t: i18nMock.t ?? ((key: string) => key),
 }));
 
@@ -265,9 +264,9 @@ describe('useSettings', () => {
     });
     expect(result.current.settings?.aiModel.model).toBe('gpt-4o-mini');
     await act(async () => {
-      result.current.handleSettingsChange({
-        crawlingConfigs: [createCrawlingConfig('new.example.com')],
-      });
+      expect(await result.current.saveRules([createCrawlingConfig('new.example.com')], '[]')).toBe(
+        true,
+      );
     });
     await act(async () => {
       await vi.advanceTimersByTimeAsync(TIMING.DEBOUNCE_SAVE_MS);
@@ -276,6 +275,26 @@ describe('useSettings', () => {
       { crawlingConfigs: [expect.objectContaining({ domain: 'new.example.com' })] },
       '[]',
     );
+  });
+
+  it('allows retrying a failed save without changing another setting', async () => {
+    extensionApiMock.saveSettings.mockRejectedValueOnce(new Error('Storage error'));
+    const { result } = renderHook(() => useSettings());
+    await act(async () => {
+      await flushMicrotasks();
+    });
+    act(() => result.current.handleSettingsChange({ maxComments: 750 }));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(TIMING.DEBOUNCE_SAVE_MS);
+    });
+    expect(result.current.saveError).toBe('options.savedError');
+    act(() => result.current.retrySave());
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(TIMING.DEBOUNCE_SAVE_MS);
+    });
+    expect(extensionApiMock.saveSettings).toHaveBeenCalledTimes(2);
+    expect(extensionApiMock.saveSettings).toHaveBeenLastCalledWith({ maxComments: 750 });
+    expect(result.current.saveError).toBeNull();
   });
 
   it('shows error toast when saving fails', async () => {
@@ -393,6 +412,48 @@ describe('useSettings', () => {
     expect(result.current.settings?.maxComments).toBe(450);
     expect(result.current.hasExternalConflict).toBe(false);
     expect(extensionApiMock.saveSettings).not.toHaveBeenCalled();
+  });
+
+  it('never binds input from the old form to an endpoint loaded by a delayed explicit reload', async () => {
+    const { result } = renderHook(() => useSettings());
+    await act(async () => {
+      await flushMicrotasks();
+    });
+    const next = createSettings();
+    next.aiModel = {
+      ...next.aiModel,
+      apiUrl: 'https://new.example/v1',
+      model: 'next-model',
+      apiKey: '',
+    };
+    let resolveRead!: (settings: Settings) => void;
+    extensionApiMock.getSettings.mockReturnValueOnce(
+      new Promise((resolve) => {
+        resolveRead = resolve;
+      }),
+    );
+    act(() => result.current.handleSettingsChange({ aiModel: { model: 'abandoned' } }));
+    let pending!: Promise<boolean>;
+    act(() => {
+      pending = result.current.reloadLatestSettings();
+    });
+    expect(result.current.editingLocked).toBe(true);
+    act(() => result.current.handleSettingsChange({ aiModel: { apiKey: 'old-form-input' } }));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(TIMING.DEBOUNCE_SAVE_MS);
+    });
+    expect(extensionApiMock.saveSettings).not.toHaveBeenCalled();
+    await act(async () => {
+      resolveRead(next);
+      expect(await pending).toBe(true);
+    });
+    expect(result.current.editingLocked).toBe(false);
+    expect(result.current.settings?.aiModel).toEqual(next.aiModel);
+    act(() => result.current.handleSettingsChange({ theme: 'dark' }));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(TIMING.DEBOUNCE_SAVE_MS);
+    });
+    expect(extensionApiMock.saveSettings).toHaveBeenCalledExactlyOnceWith({ theme: 'dark' });
   });
 
   it('exports settings through a download link and shows success toast', async () => {
@@ -655,7 +716,7 @@ describe('useSettings', () => {
     );
   });
 
-  it('preserves pending key and existing model when the URL changes in the same debounce batch', async () => {
+  it('clears the pending key and existing model when the URL changes in the same debounce batch', async () => {
     const { result } = renderHook(() => useSettings());
     await act(async () => {
       await flushMicrotasks();
@@ -664,14 +725,14 @@ describe('useSettings', () => {
       result.current.handleSettingsChange({ aiModel: { apiKey: 'old-endpoint-pending-key' } });
       result.current.handleSettingsChange({ aiModel: { apiUrl: 'https://second.example/v1' } });
     });
-    expect(result.current.settings?.aiModel.apiKey).toBe('old-endpoint-pending-key');
-    expect(result.current.settings?.aiModel.model).toBe('gpt-4o-mini');
+    expect(result.current.settings?.aiModel.apiKey).toBe('');
+    expect(result.current.settings?.aiModel.model).toBe('');
     expect(result.current.settings?.aiModel.maxOutputTokens).toBe(4096);
     await act(async () => {
       await vi.advanceTimersByTimeAsync(TIMING.DEBOUNCE_SAVE_MS);
     });
     expect(extensionApiMock.saveSettings).toHaveBeenCalledWith(
-      { aiModel: { apiUrl: 'https://second.example/v1', apiKey: 'old-endpoint-pending-key' } },
+      { aiModel: { apiUrl: 'https://second.example/v1', apiKey: '', model: '' } },
       undefined,
       'https://api.example.com',
       'openai-chat-completions',
@@ -739,7 +800,7 @@ describe('useSettings', () => {
     );
   });
 
-  it('accepts a new key entered after the endpoint changed while keeping the existing model and source CAS endpoint', async () => {
+  it('accepts a new key entered after the endpoint changed and uses the source CAS endpoint', async () => {
     const { result } = renderHook(() => useSettings());
     await act(async () => {
       await flushMicrotasks();
@@ -752,7 +813,7 @@ describe('useSettings', () => {
       await vi.advanceTimersByTimeAsync(TIMING.DEBOUNCE_SAVE_MS);
     });
     expect(extensionApiMock.saveSettings).toHaveBeenCalledWith(
-      { aiModel: { apiUrl: 'https://second.example/v1', apiKey: 'new-endpoint-key' } },
+      { aiModel: { apiUrl: 'https://second.example/v1', apiKey: 'new-endpoint-key', model: '' } },
       undefined,
       'https://api.example.com',
       'openai-chat-completions',
@@ -809,7 +870,7 @@ describe('useSettings', () => {
     });
     expect(extensionApiMock.saveSettings).toHaveBeenNthCalledWith(
       1,
-      { aiModel: { apiUrl: 'https://second.example/v1' } },
+      { aiModel: { apiUrl: 'https://second.example/v1', apiKey: '', model: '' } },
       undefined,
       'https://api.example.com',
       'openai-chat-completions',
@@ -823,7 +884,7 @@ describe('useSettings', () => {
     );
   });
 
-  it('retains a failed old-key edit when merged into a pending new endpoint patch', async () => {
+  it('drops a failed old-key edit when merged into a pending new endpoint patch', async () => {
     let rejectSave!: (reason: Error) => void;
     extensionApiMock.saveSettings.mockReturnValueOnce(
       new Promise((_resolve, reject) => {
@@ -849,7 +910,7 @@ describe('useSettings', () => {
       await vi.advanceTimersByTimeAsync(TIMING.DEBOUNCE_SAVE_MS);
     });
     expect(extensionApiMock.saveSettings).toHaveBeenLastCalledWith(
-      { aiModel: { apiUrl: 'https://second.example/v1', apiKey: 'old-key' } },
+      { aiModel: { apiUrl: 'https://second.example/v1', apiKey: '', model: '' } },
       undefined,
       'https://api.example.com',
       'openai-chat-completions',
@@ -1053,6 +1114,22 @@ describe('useSettings', () => {
 });
 
 describe('useConfigImport', () => {
+  it('skips disabled defaults on remote sync but allows intentional local import', () => {
+    const rules = [createCrawlingConfig('disabled.test'), createCrawlingConfig('enabled.test')];
+    const { result } = renderHook(() => useConfigImport([], ['DISABLED.test']));
+    act(() => {
+      result.current.processConfigs(rules, 'remote');
+    });
+    expect(result.current.importAdditions.map((item) => item.domain)).toEqual(['enabled.test']);
+    act(() => {
+      result.current.processConfigs(rules, 'file');
+    });
+    expect(result.current.importAdditions.map((item) => item.domain)).toEqual([
+      'disabled.test',
+      'enabled.test',
+    ]);
+  });
+
   it('normalizes domains before conflict detection and gives no-ID imports unique IDs', () => {
     const current = createCrawlingConfig('example.com', 'Current Example');
     const imported = [
@@ -1066,7 +1143,7 @@ describe('useConfigImport', () => {
       const { result } = renderHook(() => useConfigImport([current]));
 
       act(() => {
-        result.current.processConfigs(imported, false);
+        result.current.processConfigs(imported, 'file');
       });
 
       expect(result.current.importAdditions.map((config) => config.domain)).toEqual([

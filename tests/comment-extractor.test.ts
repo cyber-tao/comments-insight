@@ -6,16 +6,8 @@ import type { CrawlingConfig } from '../src/types';
 import { countComments } from '../src/utils/comment-tree';
 import { mockComment, mockComments } from './fixtures';
 
-const {
-  sendMessageMock,
-  mockAIExecute,
-  mockAICleanup,
-  mockConfiguredExecute,
-  mockConfiguredCleanup,
-} = vi.hoisted(() => ({
+const { sendMessageMock, mockConfiguredExecute, mockConfiguredCleanup } = vi.hoisted(() => ({
   sendMessageMock: vi.fn(),
-  mockAIExecute: vi.fn(),
-  mockAICleanup: vi.fn(),
   mockConfiguredExecute: vi.fn(),
   mockConfiguredCleanup: vi.fn(),
 }));
@@ -37,13 +29,6 @@ vi.mock('../src/utils/logger', () => ({
   },
 }));
 
-vi.mock('../src/content/strategies/AIStrategy', () => ({
-  AIStrategy: class MockAIStrategy {
-    execute = mockAIExecute;
-    cleanup = mockAICleanup;
-  },
-}));
-
 vi.mock('../src/content/strategies/ConfiguredStrategy', () => ({
   ConfiguredStrategy: class MockConfiguredStrategy {
     execute = mockConfiguredExecute;
@@ -58,24 +43,27 @@ describe('CommentExtractor', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
-    sendMessageMock.mockResolvedValue({ config: null });
+    sendMessageMock.mockResolvedValue({ config: { domain: 'youtube.com' } });
     extractor = new CommentExtractor(mockPageController);
   });
 
-  describe('extractWithAI', () => {
-    it('should extract comments using AI strategy when no config matches', async () => {
-      const comments = mockComments(5);
-      mockAIExecute.mockResolvedValue(comments);
-
-      const result = await extractor.extractWithAI(10, 'YouTube');
-
-      expect(sendMessageMock).toHaveBeenCalledWith({
+  describe('extractWithRule', () => {
+    it.each([
+      [{ config: null }, 'errors.crawlingRuleMissing'],
+      [{ error: { message: 'failed' } }, 'errors.storageReadError'],
+      [undefined, 'errors.storageReadError'],
+      [new Error('connection lost'), 'errors.storageReadError'],
+    ])('stops without fallback when the rule lookup returns %j', async (response, messageKey) => {
+      if (response instanceof Error) sendMessageMock.mockRejectedValueOnce(response);
+      else sendMessageMock.mockResolvedValueOnce(response);
+      await expect(extractor.extractWithRule(10, 'YouTube')).rejects.toMatchObject({
+        details: { messageKey },
+      });
+      expect(sendMessageMock).toHaveBeenCalledExactlyOnceWith({
         type: MESSAGES.GET_CRAWLING_CONFIG,
         payload: { domain: 'youtube.com' },
       });
-      expect(mockAIExecute).toHaveBeenCalled();
       expect(mockConfiguredExecute).not.toHaveBeenCalled();
-      expect(result).toHaveLength(5);
     });
 
     it('should use ConfiguredStrategy when a domain crawling config exists and clamp progress', async () => {
@@ -99,10 +87,9 @@ describe('CommentExtractor', () => {
       );
       const onProgress = vi.fn();
 
-      const result = await extractor.extractWithAI(10, 'YouTube', onProgress);
+      const result = await extractor.extractWithRule(10, 'YouTube', onProgress);
 
       expect(mockConfiguredExecute).toHaveBeenCalled();
-      expect(mockAIExecute).not.toHaveBeenCalled();
       expect(onProgress).toHaveBeenCalledWith(60, 'extracting', 'extracting', 10, 10);
       expect(mockConfiguredCleanup).toHaveBeenCalledOnce();
       expect(result).toHaveLength(3);
@@ -110,10 +97,10 @@ describe('CommentExtractor', () => {
 
     it('should call progress callback during extraction', async () => {
       const comments = mockComments(3);
-      mockAIExecute.mockResolvedValue(comments);
+      mockConfiguredExecute.mockResolvedValue(comments);
       const onProgress = vi.fn();
 
-      await extractor.extractWithAI(10, 'YouTube', onProgress);
+      await extractor.extractWithRule(10, 'YouTube', onProgress);
 
       // Should call detailed progress at validation start and finish without premature 100% complete
       expect(onProgress).toHaveBeenCalledWith(92, '', 'validating', 0, 3);
@@ -134,43 +121,43 @@ describe('CommentExtractor', () => {
         }),
         mockComment({ id: 'root-2' }),
       ];
-      mockAIExecute.mockResolvedValue(comments);
+      mockConfiguredExecute.mockResolvedValue(comments);
 
-      const limited = await extractor.extractWithAI(3, 'YouTube', undefined, undefined, 10);
+      const limited = await extractor.extractWithRule(3, 'YouTube', undefined, undefined, 10);
       expect(countComments(limited)).toBe(3);
       expect(limited.map((c) => c.id)).toEqual(['root-1', 'root-2']);
       expect(limited[0].replies.map((r) => r.id)).toEqual(['reply-1']);
       expect(limited[1].replies).toEqual([]);
 
-      const shallow = await extractor.extractWithAI(10, 'YouTube', undefined, undefined, 1);
+      const shallow = await extractor.extractWithRule(10, 'YouTube', undefined, undefined, 1);
       expect(shallow[0].replies).toHaveLength(2);
       expect(shallow[0].replies[0].replies).toEqual([]);
     });
 
     it('should limit comments to maxComments', async () => {
       const comments = mockComments(20);
-      mockAIExecute.mockResolvedValue(comments);
+      mockConfiguredExecute.mockResolvedValue(comments);
 
-      const result = await extractor.extractWithAI(5, 'YouTube');
+      const result = await extractor.extractWithRule(5, 'YouTube');
 
       expect(result).toHaveLength(5);
     });
 
     it('should cleanup strategy after extraction', async () => {
       const comments = mockComments(3);
-      mockAIExecute.mockResolvedValue(comments);
+      mockConfiguredExecute.mockResolvedValue(comments);
 
-      await extractor.extractWithAI(10, 'YouTube');
+      await extractor.extractWithRule(10, 'YouTube');
 
-      expect(mockAICleanup).toHaveBeenCalled();
+      expect(mockConfiguredCleanup).toHaveBeenCalled();
     });
 
     it('should cleanup strategy even if extraction fails', async () => {
-      mockAIExecute.mockRejectedValue(new Error('Extraction failed'));
+      mockConfiguredExecute.mockRejectedValue(new Error('Extraction failed'));
 
-      await expect(extractor.extractWithAI(10, 'YouTube')).rejects.toThrow('Extraction failed');
+      await expect(extractor.extractWithRule(10, 'YouTube')).rejects.toThrow('Extraction failed');
 
-      expect(mockAICleanup).toHaveBeenCalled();
+      expect(mockConfiguredCleanup).toHaveBeenCalled();
     });
 
     it('should set platform on all comments', async () => {
@@ -178,9 +165,9 @@ describe('CommentExtractor', () => {
         mockComment({ platform: undefined }),
         mockComment({ platform: 'OtherPlatform' }),
       ];
-      mockAIExecute.mockResolvedValue(comments);
+      mockConfiguredExecute.mockResolvedValue(comments);
 
-      const result = await extractor.extractWithAI(10, 'YouTube');
+      const result = await extractor.extractWithRule(10, 'YouTube');
 
       expect(result.every((c) => c.platform === 'YouTube')).toBe(true);
     });
@@ -193,9 +180,9 @@ describe('CommentExtractor', () => {
         mockComment({ content: '' }),
         mockComment({ content: '   ' }),
       ];
-      mockAIExecute.mockResolvedValue(comments);
+      mockConfiguredExecute.mockResolvedValue(comments);
 
-      const result = await extractor.extractWithAI(10, 'YouTube');
+      const result = await extractor.extractWithRule(10, 'YouTube');
 
       expect(result).toHaveLength(1);
       expect(result[0].content).toBe('Valid content');
@@ -207,9 +194,9 @@ describe('CommentExtractor', () => {
         mockComment({ username: '' }),
         mockComment({ username: '   ' }),
       ];
-      mockAIExecute.mockResolvedValue(comments);
+      mockConfiguredExecute.mockResolvedValue(comments);
 
-      const result = await extractor.extractWithAI(10, 'YouTube');
+      const result = await extractor.extractWithRule(10, 'YouTube');
 
       expect(result).toHaveLength(1);
       expect(result[0].username).toBe('ValidUser');
@@ -217,9 +204,9 @@ describe('CommentExtractor', () => {
 
     it('should backfill missing timestamps with the unknown placeholder', async () => {
       const comments = [mockComment({ timestamp: '' }), mockComment({ timestamp: '2h ago' })];
-      mockAIExecute.mockResolvedValue(comments);
+      mockConfiguredExecute.mockResolvedValue(comments);
 
-      const result = await extractor.extractWithAI(10, 'YouTube');
+      const result = await extractor.extractWithRule(10, 'YouTube');
 
       expect(result).toHaveLength(2);
       expect(result[0].timestamp).toBe('N/A');
@@ -232,9 +219,9 @@ describe('CommentExtractor', () => {
         mockComment({ likes: -5 }),
         mockComment({ likes: 0 }),
       ];
-      mockAIExecute.mockResolvedValue(comments);
+      mockConfiguredExecute.mockResolvedValue(comments);
 
-      const result = await extractor.extractWithAI(10, 'YouTube');
+      const result = await extractor.extractWithRule(10, 'YouTube');
 
       expect(result.every((c) => c.likes >= 0)).toBe(true);
       expect(result[1].likes).toBe(0); // -5 should become 0
@@ -246,18 +233,18 @@ describe('CommentExtractor', () => {
         mockComment({ replies: [] }),
         mockComment({ replies: [mockComment()] }),
       ];
-      mockAIExecute.mockResolvedValue(comments);
+      mockConfiguredExecute.mockResolvedValue(comments);
 
-      const result = await extractor.extractWithAI(10, 'YouTube');
+      const result = await extractor.extractWithRule(10, 'YouTube');
 
       expect(result.every((c) => Array.isArray(c.replies))).toBe(true);
     });
 
     it('should handle null likes', async () => {
       const comments = [mockComment({ likes: null as unknown as number })];
-      mockAIExecute.mockResolvedValue(comments);
+      mockConfiguredExecute.mockResolvedValue(comments);
 
-      const result = await extractor.extractWithAI(10, 'YouTube');
+      const result = await extractor.extractWithRule(10, 'YouTube');
 
       expect(result[0].likes).toBe(0);
     });

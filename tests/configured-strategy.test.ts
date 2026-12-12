@@ -16,10 +16,15 @@ import {
 } from '@/config/constants';
 import defaultRules from '@/config/default_rules.json';
 import { findElementsByRule, readField } from '@/content/utils/selector-rule';
+import { exportCommentsAsCSV } from '@/utils/export';
+import { downloadTextFile } from '@/utils/download';
+import { CommentAnalyzer } from '@/background/ai/CommentAnalyzer';
+import type { AIService } from '@/background/AIService';
 
 const sendMessageMock = vi.hoisted(() => vi.fn());
 
 vi.mock('@/utils/chrome-message', () => ({ sendMessage: sendMessageMock }));
+vi.mock('@/utils/download', () => ({ downloadTextFile: vi.fn() }));
 vi.mock('@/utils/logger', () => ({
   Logger: { info: vi.fn(), debug: vi.fn(), warn: vi.fn(), error: vi.fn() },
 }));
@@ -83,6 +88,93 @@ describe('ConfiguredStrategy', () => {
     resetExtractionState();
     vi.useRealTimers();
     vi.restoreAllMocks();
+  });
+
+  it.each([
+    ['1.2万', 12000],
+    ['赞12', 12],
+    ['获赞1.2万', 12000],
+    ['点赞3千', 3000],
+    ['讚２.５萬', 25000],
+    ['获赞-12', 0],
+    ['uid123', 0],
+    ['id_12k', 0],
+    ['123abc', 0],
+    ['12 likes', 12],
+    ['1.2k', 1200],
+    ['1,234', 1234],
+    ['3.5M', 3500000],
+    ['1 234', 1234],
+    ['not available', 0],
+    ['-12', 0],
+    ['1,2k', 1200],
+    ['3千', 3000],
+  ])('parses %s for both top-level and reply counts', async (raw, expected) => {
+    document.body.innerHTML =
+      '<section id="comments-root"><article class="comment-item"><b class="user">Alex</b><p class="text">Hello</p><span class="score">' +
+      raw +
+      '</span><div class="reply-container"><div class="reply-item"><b class="user">Bo</b><p class="text">Reply</p><span class="score">' +
+      raw +
+      '</span></div></div></article></section>';
+    const config = createConfig();
+    const field = { name: 'likes', rule: { selector: '.score', type: 'css' as const } };
+    config.fields.push(field);
+    config.replies!.fields.push(field);
+    const [root] = await executeStrategy(new ConfiguredStrategy(mockPageController, config), 2);
+    expect(root.likes).toBe(expected);
+    expect(root.replies[0].likes).toBe(expected);
+    expect(sendMessageMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: MESSAGES.UPDATE_FIELD_VALIDATION,
+        payload: expect.objectContaining({
+          expectedRuleFingerprint: expect.stringContaining('.score'),
+        }),
+      }),
+    );
+  });
+
+  it('uses parsed likes in CSV and selects the actual leading thread in report prompts', async () => {
+    document.body.innerHTML = `<section id="comments-root">
+      <article class="comment-item"><b class="user">Alex</b><p class="text">First thread</p><span class="score">12 likes</span></article>
+      <article class="comment-item"><b class="user">Bo</b><p class="text">Popular thread</p><span class="score">1.2万</span></article>
+    </section>`;
+    const config = createConfig();
+    config.fields.push({ name: 'likes', rule: { selector: '.score', type: 'css' } });
+    const comments = await executeStrategy(
+      new ConfiguredStrategy(mockPageController, config),
+      2,
+      undefined,
+      0,
+    );
+    exportCommentsAsCSV(comments);
+    const csv = vi.mocked(downloadTextFile).mock.calls[0][0];
+    expect(csv).toContain(',12000,');
+    expect(csv).toContain(',12,');
+    const callAI = vi.fn().mockResolvedValue({ content: '<html></html>', tokensUsed: 1 });
+    const analyzer = new CommentAnalyzer({ callAI } as unknown as AIService);
+    await analyzer.generateDynamicHtml(
+      'Report',
+      {
+        apiUrl: 'https://example.com',
+        model: 'stub',
+        apiKey: '',
+        protocol: 'openai-responses',
+        contextWindowSize: 16_000,
+        maxOutputTokens: 4000,
+      },
+      '{top_comments_data}',
+      'en-US',
+      undefined,
+      2,
+      undefined,
+      undefined,
+      undefined,
+      comments,
+    );
+    const prompt = callAI.mock.calls[0][0].prompt;
+    expect(prompt).toContain('Popular thread');
+    expect(prompt).toContain('First thread');
+    expect(prompt.indexOf('Popular thread')).toBeLessThan(prompt.indexOf('First thread'));
   });
 
   it('should extract comments using standard CSS selectors', async () => {
@@ -661,7 +753,7 @@ describe('ConfiguredStrategy', () => {
       message.type === MESSAGES.GET_CRAWLING_CONFIG ? { config } : { success: true },
     );
     const execute = vi.spyOn(ConfiguredStrategy.prototype, 'execute');
-    const result = new CommentExtractor(mockPageController).extractWithAI(1, 'example.com');
+    const result = new CommentExtractor(mockPageController).extractWithRule(1, 'example.com');
     await vi.runAllTimersAsync();
     const comments = await result;
 

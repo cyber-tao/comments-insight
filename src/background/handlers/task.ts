@@ -19,10 +19,10 @@ export function handleGetTaskStatus(
   return { tasks };
 }
 
-export function handleCancelTask(
+export async function handleCancelTask(
   message: Extract<Message, { type: 'CANCEL_TASK' }>,
   context: HandlerContext,
-): SuccessResponse {
+): Promise<SuccessResponse> {
   const { taskId } = message.payload || {};
 
   if (!taskId) {
@@ -31,20 +31,34 @@ export function handleCancelTask(
 
   const task = context.taskManager.getTask(taskId);
 
-  if (task?.type === 'extract' || task?.type === 'config') {
-    const tabId = task.tabId;
-    if (typeof tabId === 'number') {
-      chrome.tabs
-        .sendMessage(tabId, {
+  if (!task) {
+    throw new ExtensionError(ErrorCode.TASK_NOT_FOUND, 'Task not found', {
+      messageKey: 'errors.taskNotFound',
+    });
+  }
+  const interrupted = task.status === 'failed';
+  if (!(await context.taskManager.cancelTask(taskId))) {
+    throw new ExtensionError(ErrorCode.VALIDATION_ERROR, 'Task is already finished or committing');
+  }
+  // Live executors already notify their bound document on abort. A restored
+  // task has no executor to deliver that cancellation.
+  if (
+    interrupted &&
+    task.tabId !== undefined &&
+    (task.type === 'config' || task.type === 'extract')
+  ) {
+    void chrome.tabs
+      .sendMessage(
+        task.tabId,
+        {
           type: MESSAGES.CANCEL_EXTRACTION,
           payload: { taskId },
-        })
-        .catch((err) => {
-          Logger.warn('[TaskHandler] Failed to send cancel to content script', { err });
-        });
-    }
+        },
+        task.sourceDocumentId ? { documentId: task.sourceDocumentId } : {},
+      )
+      .catch((err) => {
+        Logger.warn('[TaskHandler] Failed to send cancel to content script', { err });
+      });
   }
-
-  context.taskManager.cancelTask(taskId);
   return { success: true };
 }

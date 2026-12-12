@@ -81,6 +81,7 @@ export interface Task {
   /** Marks a task that was mid-flight when the service worker restarted */
   interruptedByRestart?: boolean;
   cancelledByUser?: boolean;
+  dynamicReportFailed?: boolean;
   /** Detailed progress information for enhanced UI feedback */
   detailedProgress?: TaskProgress;
 }
@@ -174,9 +175,9 @@ export interface CrawlingConfig {
 }
 
 export interface DOMAnalysisConfig {
-  initialDepth: number; // Initial DOM tree depth for analysis (default: 3)
-  expandDepth: number; // Depth when expanding specific nodes (default: 2)
-  maxDepth: number; // Maximum depth for full DOM structure (default: 10)
+  initialDepth: number; // Retained for settings round trips (default: 5)
+  expandDepth: number; // Retained for settings round trips (default: 3)
+  maxDepth: number; // Maximum depth for DOM structure analysis (default: 25)
 }
 
 export interface Settings {
@@ -195,6 +196,7 @@ export interface Settings {
   selectorCache: SelectorCache[];
   crawlingConfigs: CrawlingConfig[];
   crawlingConfigValidationByDomain?: Record<string, Record<string, FieldValidationStatus>>;
+  crawlingConfigValidationFingerprints?: Record<string, string>;
   disabledDefaultConfigDomains: string[];
   autoCheckCrawlingConfigUpdates: boolean;
   crawlingConfigUpdateCheckIntervalHours: number;

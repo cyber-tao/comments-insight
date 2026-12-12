@@ -361,6 +361,11 @@ describe('HistoryStore (IndexedDB)', () => {
 
     const latestId = await store.getLatestHistoryIdByUrl('https://example.com');
     expect(latestId).toBe('id_new');
+    const summary = await store.getLatestHistorySummaryByUrl('https://example.com');
+    expect(summary?.id).toBe(latestId);
+    expect(summary).not.toHaveProperty('comments');
+    expect(summary).not.toHaveProperty('analysis');
+    expect(summary).not.toHaveProperty('postContent');
   });
 
   it('should delete a history item', async () => {

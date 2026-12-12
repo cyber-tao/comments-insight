@@ -16,6 +16,7 @@ import { parseFiniteIntegerInput } from '@/utils/number';
 import { normalizeAiApiUrl } from '@/utils/url';
 import { EyeIcon, EyeOffIcon, RefreshIcon, SparklesIcon } from '@/components/Icons';
 import { SearchableModelSelect } from './SearchableModelSelect';
+import { bindEndpointPatch } from '../utils/endpoint';
 
 interface AIModelSettingsProps {
   settings: Settings;
@@ -52,6 +53,7 @@ export const AIModelSettings: React.FC<AIModelSettingsProps> = ({
   );
   const tokensToK = (tokens: number): number => Math.max(1, Math.round(tokens / AI.TOKENS_PER_K));
   const minContextWindowK = tokensToK(AI.MIN_CONTEXT_WINDOW);
+  const maxContextWindowK = Math.floor(Number.MAX_SAFE_INTEGER / AI.TOKENS_PER_K);
   const currentContextWindowK = tokensToK(
     settings.aiModel.contextWindowSize || AI.DEFAULT_CONTEXT_WINDOW,
   );
@@ -118,10 +120,10 @@ export const AIModelSettings: React.FC<AIModelSettingsProps> = ({
     if (!preset) return;
     setCustomPresetEndpoint(null);
     onSettingsChange({
-      aiModel: {
+      aiModel: bindEndpointPatch(settings.aiModel.apiUrl, {
         apiUrl: preset.apiUrl,
         protocol: preset.protocol,
-      },
+      }),
     });
   };
 
@@ -290,7 +292,7 @@ export const AIModelSettings: React.FC<AIModelSettingsProps> = ({
             value={settings.aiModel.apiUrl}
             onChange={(e) =>
               onSettingsChange({
-                aiModel: { apiUrl: e.target.value },
+                aiModel: bindEndpointPatch(settings.aiModel.apiUrl, { apiUrl: e.target.value }),
               })
             }
             className="w-full theme-input font-mono-code text-sm"
@@ -377,17 +379,36 @@ export const AIModelSettings: React.FC<AIModelSettingsProps> = ({
               onChange={(e) => {
                 const raw = e.target.value;
                 const parsedK = parseFiniteIntegerInput(raw);
-                if (parsedK === null || parsedK < minContextWindowK) {
+                if (
+                  parsedK === null ||
+                  parsedK < minContextWindowK ||
+                  parsedK > maxContextWindowK
+                ) {
                   setContextWindowDraft(raw);
                   return;
                 }
                 updateContextWindowK(parsedK);
               }}
-              onBlur={() => setContextWindowDraft(null)}
+              aria-invalid={contextWindowDraft !== null}
+              aria-describedby={contextWindowDraft !== null ? 'ai-context-error' : undefined}
+              onKeyDown={(event) => {
+                if (event.key === 'Escape') setContextWindowDraft(null);
+              }}
               className="w-full theme-input tabular-nums"
               min={minContextWindowK}
+              max={maxContextWindowK}
               step={1}
             />
+            {contextWindowDraft !== null && (
+              <p
+                role="alert"
+                id="ai-context-error"
+                className="mt-1 text-xs"
+                style={{ color: 'var(--accent-danger)' }}
+              >
+                {t('options.numberRange', { min: minContextWindowK, max: maxContextWindowK })}
+              </p>
+            )}
             <div className="flex flex-wrap gap-1.5 mt-2">
               {AI.CONTEXT_WINDOW_PRESETS_K.map((presetK) => {
                 const isActive = currentContextWindowK === presetK;
@@ -423,18 +444,32 @@ export const AIModelSettings: React.FC<AIModelSettingsProps> = ({
               onChange={(e) => {
                 const raw = e.target.value;
                 const parsedK = parseFiniteIntegerInput(raw);
-                if (parsedK === null || parsedK < AI.MIN_OUTPUT_TOKENS) {
+                if (parsedK === null || parsedK < 1 || parsedK > maxAllowedOutputK) {
                   setMaxOutputDraft(raw);
                   return;
                 }
                 updateMaxOutputK(parsedK);
               }}
-              onBlur={() => setMaxOutputDraft(null)}
+              aria-invalid={maxOutputDraft !== null}
+              aria-describedby={maxOutputDraft !== null ? 'ai-output-error' : undefined}
+              onKeyDown={(event) => {
+                if (event.key === 'Escape') setMaxOutputDraft(null);
+              }}
               className="w-full theme-input tabular-nums"
-              min={AI.MIN_OUTPUT_TOKENS}
+              min={1}
               max={maxAllowedOutputK}
               step={1}
             />
+            {maxOutputDraft !== null && (
+              <p
+                role="alert"
+                id="ai-output-error"
+                className="mt-1 text-xs"
+                style={{ color: 'var(--accent-danger)' }}
+              >
+                {t('options.numberRange', { min: 1, max: maxAllowedOutputK })}
+              </p>
+            )}
             <div className="flex flex-wrap gap-1.5 mt-2">
               {AI.MAX_OUTPUT_TOKENS_PRESETS_K.map((presetK) => {
                 const isActive = currentMaxOutputK === presetK;
@@ -613,7 +648,7 @@ export const AIModelSettings: React.FC<AIModelSettingsProps> = ({
                 }
                 className="sr-only peer"
               />
-              <div className="w-11 h-6 bg-[var(--bg-tertiary)] border border-[var(--border-secondary)] peer-focus-visible:ring-2 peer-focus-visible:ring-[var(--border-focus)] rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-[var(--accent-primary)] peer-checked:border-[var(--accent-primary)]"></div>
+              <div className="w-11 h-6 bg-[var(--bg-tertiary)] border border-[var(--border-secondary)] peer-focus-visible:ring-2 peer-focus-visible:ring-[var(--border-focus)] rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-[var(--accent-primary-fill)] peer-checked:border-[var(--accent-primary-fill)]"></div>
             </label>
           </div>
 

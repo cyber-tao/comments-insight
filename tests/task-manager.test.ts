@@ -606,6 +606,21 @@ describe('TaskManager', () => {
   });
 
   describe('completeTask', () => {
+    it('keeps a saved Markdown result visible even when automatic HTML failed', async () => {
+      const id = taskManager.createTask('analyze', 'https://example.com', 'example.com');
+      await taskManager.startTask(id);
+      taskManager.completeTask(id, { dynamicReportFailed: true });
+      expect(taskManager.getTask(id)).toMatchObject({
+        status: 'completed',
+        dynamicReportFailed: true,
+      });
+      expect(mockSendMessage).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          payload: expect.objectContaining({ id, dynamicReportFailed: true }),
+        }),
+      );
+    });
+
     it('should complete task with result', async () => {
       const taskId = taskManager.createTask('extract', 'https://example.com', 'Generic');
       await taskManager.startTask(taskId);

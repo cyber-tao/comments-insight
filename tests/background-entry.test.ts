@@ -379,7 +379,7 @@ describe('background entry wiring', () => {
       name: 'ai-bridge',
       onMessage: { addListener: bridgeAddListener },
     } as unknown as chrome.runtime.Port;
-    const message = { id: 'request-1', type: 'AI_EXTRACT_CONTENT' };
+    const message = { id: 'request-1', type: 'AI_ANALYZE_STRUCTURE' };
 
     onConnect(bridgePort);
 

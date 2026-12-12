@@ -16,22 +16,20 @@ const IGNORED_TAGS = new Set([
   'hr',
 ]);
 
-const IGNORED_ATTRS = new Set([
-  'style',
-  'd', // SVG path data (usually huge)
-  'onclick',
-  'onmouseover',
-  'onmouseout',
-  'onmousedown',
-  'onmouseup',
-  'onkeydown',
-  'onkeyup',
-  'onkeypress',
-  'onchange',
-  'onsubmit',
-  'class',
-  'id',
+// AI rule prompts only need structural identifiers, never user-entered values.
+const STRUCTURAL_ATTRIBUTES = new Set([
+  'role',
+  'data-testid',
+  'data-role',
+  'data-action',
+  'itemprop',
+  'aria-expanded',
+  'type',
+  'slot',
 ]);
+function isStructuralToken(value: string): boolean {
+  return value.length <= DOM.ATTRIBUTE_MAX_LENGTH && /^[a-z0-9_-]+$/i.test(value);
+}
 
 /**
  * Options for DOM simplification.
@@ -45,7 +43,8 @@ interface SimplificationOptions {
   forceExpandParent?: boolean;
   /** Include text content in output */
   includeText?: boolean;
-  textMode?: 'preview' | 'full';
+  /** Restrict the serialized structure sent for rule generation. */
+  ruleSample?: boolean;
   /** Maximum number of nodes to process */
   maxNodes?: number;
   /** Elements to ignore during simplification */
@@ -54,40 +53,10 @@ interface SimplificationOptions {
   parentSelector?: string;
 }
 
-/**
- * DOMSimplifier converts complex DOM structures into lightweight
- * simplified representations suitable for AI analysis.
- *
- * This class uses a singleton pattern to avoid repeated instantiation
- * and maintains a selector cache for performance.
- *
- * Features:
- * - Converts DOM elements to SimplifiedNode structures
- * - Handles Shadow DOM traversal
- * - Generates unique CSS selectors for elements
- * - Limits output size with maxDepth and maxNodes
- * - Caches selectors for performance
- *
- * @example
- * ```typescript
- * const simplified = DOMSimplifier.simplifyForAI(document.body, {
- *   maxDepth: 10,
- *   includeText: true,
- *   maxNodes: 1000,
- * });
- * const htmlString = DOMSimplifier.toStringFormat(simplified);
- * ```
- */
+/** Capture bounded DOM previews or value-free structures for AI rule generation. */
 export class DOMSimplifier {
   private selectorCache = new WeakMap<Element, string>();
   private nodeCount = 0;
-  private deferredElements: Element[] = [];
-
-  takeDeferredElements(): Element[] {
-    const pending = this.deferredElements;
-    this.deferredElements = [];
-    return pending;
-  }
 
   /**
    * Simplify a DOM element to a lightweight structure
@@ -104,7 +73,6 @@ export class DOMSimplifier {
     // Reset node counter at the entry point (when called externally, not recursively)
     if (currentDepth === 0) {
       this.nodeCount = 0;
-      this.deferredElements = [];
     }
 
     this.nodeCount++;
@@ -124,7 +92,11 @@ export class DOMSimplifier {
     );
 
     let children: SimplifiedNode[] | undefined;
-    let currentSelector = '';
+    // Rule prompts serialize only the tree. Building an unused nth-child selector
+    // for every sibling would repeatedly scan the entire sibling list.
+    const currentSelector = options.ruleSample
+      ? ''
+      : this.generateSelector(element, options.parentSelector);
     let truncated = false;
     const simplifyChildren = (elements: Element[]): SimplifiedNode[] => {
       const result: SimplifiedNode[] = [];
@@ -132,8 +104,7 @@ export class DOMSimplifier {
         if (this.shouldIgnoreElement(child, options)) continue;
         if (this.nodeCount >= Math.max(1, maxNodes)) {
           truncated = true;
-          if (options.textMode === 'full') this.deferredElements.push(child);
-          continue;
+          break;
         }
         result.push(
           this.simplifyElement(child, {
@@ -148,7 +119,6 @@ export class DOMSimplifier {
     };
 
     if (shouldExpand) {
-      currentSelector = this.generateSelector(element, options.parentSelector);
       children = [];
 
       // 1. Add Shadow Root as a virtual child node if present
@@ -177,24 +147,18 @@ export class DOMSimplifier {
       const lightChildrenProcessed = simplifyChildren(lightChildren);
       children.push(...lightChildrenProcessed);
     } else {
-      currentSelector = this.generateSelector(element, options.parentSelector);
       truncated = lightChildren.length > 0 || Boolean(shadowRoot?.children.length);
-      if (options.textMode === 'full') {
-        this.deferredElements.push(
-          ...lightChildren,
-          ...Array.from(shadowRoot?.children || []).filter(
-            (child) => !this.shouldIgnoreElement(child, options),
-          ),
-        );
-      }
     }
 
     const node: SimplifiedNode = {
       tag: element.tagName.toLowerCase(),
-      id: element.id || undefined,
-      classes: this.getClasses(element),
+      id:
+        options.ruleSample && !isStructuralToken(element.id) ? undefined : element.id || undefined,
+      classes: options.ruleSample
+        ? this.getClasses(element)?.filter(isStructuralToken)
+        : this.getClasses(element),
       attributes: this.getKeyAttributes(element),
-      text: includeText ? this.getTextPreview(element, options.textMode === 'full') : undefined,
+      text: includeText && !options.ruleSample ? this.getTextPreview(element) : undefined,
       childCount: lightChildren.length + (shadowRoot ? 1 : 0),
       expanded: shouldExpand && (children ? children.length > 0 : false),
       children,
@@ -217,6 +181,12 @@ export class DOMSimplifier {
     }
 
     const tag = element.tagName.toLowerCase();
+    if (
+      options?.ruleSample &&
+      (['input', 'textarea', 'select', 'option'].includes(tag) ||
+        element.hasAttribute('contenteditable'))
+    )
+      return true;
     // Ignore technical tags
     if (IGNORED_TAGS.has(tag)) {
       return true;
@@ -312,38 +282,21 @@ export class DOMSimplifier {
    */
   private getKeyAttributes(element: Element): Record<string, string> | undefined {
     const attrs: Record<string, string> = {};
-    let hasAttrs = false;
-
-    if (element.attributes) {
-      for (let i = 0; i < element.attributes.length; i++) {
-        const attr = element.attributes[i];
-        if (IGNORED_ATTRS.has(attr.name)) {
-          continue;
-        }
-
-        // Skip event handlers just in case
-        if (attr.name.startsWith('on')) {
-          continue;
-        }
-
-        let value = attr.value;
-        // Truncate long values to save tokens
-        if (value.length > DOM.ATTRIBUTE_MAX_LENGTH) {
-          value = value.substring(0, DOM.ATTRIBUTE_MAX_LENGTH) + '...';
-        }
-
-        attrs[attr.name] = value;
-        hasAttrs = true;
-      }
+    for (const name of STRUCTURAL_ATTRIBUTES) {
+      const value = element.getAttribute(name);
+      if (value && isStructuralToken(value)) attrs[name] = value;
     }
-
-    return hasAttrs ? attrs : undefined;
+    // Preserve the presence of field attributes for selector discovery.
+    for (const name of ['datetime', 'aria-label', 'title', 'alt']) {
+      if (element.hasAttribute(name)) attrs[name] = '';
+    }
+    return Object.keys(attrs).length ? attrs : undefined;
   }
 
   /**
    * Get a preview of text content (first 100 chars)
    */
-  private getTextPreview(element: Element, full: boolean = false): string | undefined {
+  private getTextPreview(element: Element): string | undefined {
     // Get direct text nodes only (not from children)
     const textNodes: string[] = [];
     for (const node of element.childNodes) {
@@ -358,7 +311,7 @@ export class DOMSimplifier {
     const fullText = textNodes.join(' ').trim();
     if (!fullText) return undefined;
 
-    return !full && fullText.length > DOM.TEXT_PREVIEW_LENGTH
+    return fullText.length > DOM.TEXT_PREVIEW_LENGTH
       ? fullText.substring(0, DOM.TEXT_PREVIEW_LENGTH) + '...'
       : fullText;
   }

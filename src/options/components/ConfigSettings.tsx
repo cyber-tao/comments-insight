@@ -1,24 +1,23 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import {
-  Settings,
-  SettingsPatch,
-  CrawlingConfig,
-  CrawlingConfigUpdateState,
-  FieldSelector,
-} from '../../types';
+import { Settings, SettingsPatch, CrawlingConfig, CrawlingConfigUpdateState } from '../../types';
 import { useTranslation } from 'react-i18next';
 import { CrawlingConfigEditor } from './CrawlingConfigEditor';
-import { API, CRAWLING_CONFIG_UPDATE } from '@/config/constants';
-import { resolveCrawlingConfigLastUpdated } from '@/utils/crawling-config';
+import { CRAWLING_CONFIG_UPDATE } from '@/config/constants';
+import {
+  crawlingConfigsFingerprint,
+  hasCrawlingConfigContentChanged,
+  resolveCrawlingConfigLastUpdated,
+} from '@/utils/crawling-config';
+import { mergeCrawlingConfig } from '@/utils/crawling-config-sync';
 import { crawlingConfigSchema } from '@/utils/storage-validation';
 import { Logger } from '../../utils/logger';
 import { downloadTextFile } from '@/utils/download';
 import { ExtensionAPI } from '@/utils/extension-api';
-import { matchesDomain } from '@/utils/url';
+import { findMatchingDomain } from '@/utils/domain-match';
 import { DownloadIcon, RefreshIcon, UploadIcon } from '@/components/Icons';
 import { ConfigList } from './ConfigList';
 import { ConfigImportDialog } from './ConfigImportDialog';
-import { ConflictItem, MERGE_FIELDS } from '../types/configImport';
+import type { ConflictItem } from '../types/configImport';
 import { ConfigSyncDialog } from './ConfigSyncDialog';
 import { useConfigImport } from '../hooks/useConfigImport';
 import type { ConfirmFunction } from '@/hooks/useConfirm';
@@ -26,6 +25,7 @@ import type { ConfirmFunction } from '@/hooks/useConfirm';
 interface Props {
   settings: Settings;
   onSettingsChange: (newSettings: SettingsPatch) => void;
+  onSaveRules: (configs: CrawlingConfig[], expectedFingerprint: string) => Promise<boolean>;
   showToast: (message: string, type?: 'info' | 'success' | 'error' | 'warning') => void;
   confirm: ConfirmFunction;
   initialDomain?: string | null;
@@ -58,6 +58,7 @@ const toExportableCrawlingConfig = ({
 export const ConfigSettings: React.FC<Props> = ({
   settings,
   onSettingsChange,
+  onSaveRules,
   showToast,
   confirm,
   initialDomain,
@@ -66,15 +67,17 @@ export const ConfigSettings: React.FC<Props> = ({
   onUpdateStateChange,
 }) => {
   const { t, i18n } = useTranslation();
-  const [editingId, setEditingId] = useState<string | null>(null);
+  const [original, setOriginal] = useState<CrawlingConfig | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
   const [tempConfig, setTempConfig] = useState<CrawlingConfig | null>(null);
   const appliedInitialDomainRef = useRef<string | null>(null);
   const appliedInitialActionRef = useRef(false);
   const unmountedRef = useRef(false);
+  const previewRequestRef = useRef(0);
   const [exportSelection, setExportSelection] = useState<Record<string, boolean>>({});
   const [exportError, setExportError] = useState<string | null>(null);
   const [syncing, setSyncing] = useState(false);
-  const [checkingUpdates, setCheckingUpdates] = useState(false);
   const [syncDialogOpen, setSyncDialogOpen] = useState(false);
 
   // Safely access configs (it might be undefined if loaded from old initialized storage)
@@ -92,7 +95,43 @@ export const ConfigSettings: React.FC<Props> = ({
     setChoice,
     setAllChoices,
     processConfigs,
-  } = useConfigImport(configs);
+    preview,
+    refreshPreview,
+  } = useConfigImport(configs, settings.disabledDefaultConfigDomains);
+
+  const fingerprint = useMemo(() => crawlingConfigsFingerprint(configs), [configs]);
+  const stalePreview = !!preview && preview.fingerprint !== fingerprint;
+  const latestRule = original && configs.find((config) => config.id === original.id);
+  const staleDraft =
+    !!original &&
+    (!latestRule ||
+      latestRule.domain !== original.domain ||
+      hasCrawlingConfigContentChanged(original, latestRule));
+  const currentInterval =
+    settings.crawlingConfigUpdateCheckIntervalHours ??
+    CRAWLING_CONFIG_UPDATE.DEFAULT_INTERVAL_HOURS;
+  const intervals = new Set<number>(CRAWLING_CONFIG_UPDATE.INTERVAL_OPTIONS_HOURS);
+  intervals.add(currentInterval);
+  const saveConfigs = async (next: CrawlingConfig[], expected: string) => {
+    setSaving(true);
+    setSaveError(null);
+    try {
+      const success = await onSaveRules(next, expected);
+      if (!success) setSaveError(t('options.savedError'));
+      return success;
+    } catch (error) {
+      Logger.error('[ConfigSettings] Failed to persist rules', { error });
+      setSaveError(t('options.savedError'));
+      return false;
+    } finally {
+      setSaving(false);
+    }
+  };
+  const closeEditor = () => {
+    setTempConfig(null);
+    setOriginal(null);
+    setSaveError(null);
+  };
 
   useEffect(() => {
     setExportSelection((prev) => {
@@ -105,18 +144,22 @@ export const ConfigSettings: React.FC<Props> = ({
   }, [configs]);
 
   const handleAdd = () => {
+    previewRequestRef.current++;
     const newConfig = {
       ...DEFAULT_EMPTY_CONFIG,
       id: `manual_${Date.now()}`,
       lastUpdated: Date.now(),
     };
     setTempConfig(newConfig);
-    setEditingId(newConfig.id);
+    setOriginal(null);
+    setSaveError(null);
   };
 
   const handleEdit = (config: CrawlingConfig) => {
+    previewRequestRef.current++;
     setTempConfig({ ...config });
-    setEditingId(config.id);
+    setOriginal(config);
+    setSaveError(null);
   };
 
   useEffect(() => {
@@ -125,11 +168,7 @@ export const ConfigSettings: React.FC<Props> = ({
       return;
     }
 
-    const exactMatch = configs.find((config) => config.domain.toLowerCase() === normalizedTarget);
-    const domainMatch =
-      exactMatch ??
-      configs.find((config) => matchesDomain(normalizedTarget, config.domain.toLowerCase()));
-
+    const domainMatch = findMatchingDomain(normalizedTarget, configs);
     if (!domainMatch) {
       return;
     }
@@ -154,7 +193,14 @@ export const ConfigSettings: React.FC<Props> = ({
       destructive: true,
     });
     if (confirmed) {
-      onSettingsChange({ crawlingConfigs: configs.filter((c) => c.id !== id) });
+      if (
+        await saveConfigs(
+          configs.filter((c) => c.id !== id),
+          fingerprint,
+        )
+      ) {
+        showToast(t('options.savedSuccess'), 'success');
+      }
     }
   };
 
@@ -174,214 +220,81 @@ export const ConfigSettings: React.FC<Props> = ({
     );
   };
 
-  const updateFieldInArray = (
-    fields: FieldSelector[],
-    name: string,
-    incoming: FieldSelector | null,
-  ): FieldSelector[] => {
-    if (!incoming) return fields;
-    const idx = fields.findIndex((f) => f.name === name);
-    if (idx >= 0) {
-      const updated = [...fields];
-      updated[idx] = incoming;
-      return updated;
+  const dismissUpdate = async (expectedRemoteFingerprint?: string, dismissRemaining = false) => {
+    try {
+      const state = await ExtensionAPI.dismissCrawlingConfigUpdate({
+        ...(dismissRemaining ? { dismissRemaining: true } : {}),
+        ...(expectedRemoteFingerprint ? { expectedRemoteFingerprint } : {}),
+      });
+      if (state) onUpdateStateChange?.(state);
+    } catch (error) {
+      Logger.warn('[ConfigSettings] Failed to dismiss rule update', { error });
+      showToast(t('options.crawlingConfigs.syncError'), 'warning');
     }
-    return [...fields, incoming];
   };
 
-  const findField = (fields: FieldSelector[] | undefined, name: string): FieldSelector | null => {
-    return fields?.find((f) => f.name === name) || null;
-  };
-
-  const buildMergedConfig = (conflict: ConflictItem): CrawlingConfig => {
-    const merged: CrawlingConfig = {
-      ...conflict.existing,
-      id: conflict.existing.id,
-      domain: conflict.existing.domain,
-      lastUpdated: conflict.existing.lastUpdated,
-      fields: [...conflict.existing.fields],
-    };
-
-    const mergedReplies = {
-      ...conflict.existing.replies,
-      fields: conflict.existing.replies?.fields ? [...conflict.existing.replies.fields] : [],
-    };
-
-    for (const field of MERGE_FIELDS) {
-      const choice = conflict.choices[field];
-      if (choice === 'incoming') {
-        switch (field) {
-          case 'siteName':
-            merged.siteName = conflict.incoming.siteName;
-            break;
-          case 'container':
-            merged.container = conflict.incoming.container;
-            break;
-          case 'item':
-            merged.item = conflict.incoming.item;
-            break;
-          case 'loadMoreBtn':
-            merged.loadMoreBtn = conflict.incoming.loadMoreBtn;
-            break;
-          case 'fieldUsername':
-            merged.fields = updateFieldInArray(
-              merged.fields,
-              'username',
-              findField(conflict.incoming.fields, 'username'),
-            );
-            break;
-          case 'fieldContent':
-            merged.fields = updateFieldInArray(
-              merged.fields,
-              'content',
-              findField(conflict.incoming.fields, 'content'),
-            );
-            break;
-          case 'fieldTimestamp':
-            merged.fields = updateFieldInArray(
-              merged.fields,
-              'timestamp',
-              findField(conflict.incoming.fields, 'timestamp'),
-            );
-            break;
-          case 'fieldLikes':
-            merged.fields = updateFieldInArray(
-              merged.fields,
-              'likes',
-              findField(conflict.incoming.fields, 'likes'),
-            );
-            break;
-          case 'repliesContainer':
-            if (conflict.incoming.replies?.container) {
-              mergedReplies.container = conflict.incoming.replies.container;
-            }
-            break;
-          case 'repliesItem':
-            if (conflict.incoming.replies?.item) {
-              mergedReplies.item = conflict.incoming.replies.item;
-            }
-            break;
-          case 'repliesFieldUsername':
-            if (conflict.incoming.replies?.fields) {
-              mergedReplies.fields = updateFieldInArray(
-                mergedReplies.fields,
-                'username',
-                findField(conflict.incoming.replies.fields, 'username'),
-              );
-            }
-            break;
-          case 'repliesFieldContent':
-            if (conflict.incoming.replies?.fields) {
-              mergedReplies.fields = updateFieldInArray(
-                mergedReplies.fields,
-                'content',
-                findField(conflict.incoming.replies.fields, 'content'),
-              );
-            }
-            break;
-          case 'repliesFieldTimestamp':
-            if (conflict.incoming.replies?.fields) {
-              mergedReplies.fields = updateFieldInArray(
-                mergedReplies.fields,
-                'timestamp',
-                findField(conflict.incoming.replies.fields, 'timestamp'),
-              );
-            }
-            break;
-          case 'repliesFieldLikes':
-            if (conflict.incoming.replies?.fields) {
-              mergedReplies.fields = updateFieldInArray(
-                mergedReplies.fields,
-                'likes',
-                findField(conflict.incoming.replies.fields, 'likes'),
-              );
-            }
-            break;
-          case 'repliesExpandBtn':
-            mergedReplies.expandBtn = conflict.incoming.replies?.expandBtn;
-            break;
-          case 'videoTime':
-            merged.videoTime = conflict.incoming.videoTime;
-            break;
-          case 'postContent':
-            merged.postContent = conflict.incoming.postContent;
-            break;
-          case 'postTime':
-            merged.postTime = conflict.incoming.postTime;
-            break;
-          default:
-            break;
-        }
+  const handleApplyImport = async (conflicts: ConflictItem[]) => {
+    if (!preview || stalePreview || saving) return;
+    const replacements = new Map<string, CrawlingConfig>();
+    for (const conflict of conflicts) {
+      const merged = mergeCrawlingConfig(conflict);
+      if (!merged) {
+        setSaveError(t('options.crawlingConfigs.invalidMerge'));
+        return;
+      }
+      if (hasCrawlingConfigContentChanged(conflict.existing, merged)) {
+        replacements.set(merged.domain, merged);
       }
     }
-
-    if (mergedReplies.container && mergedReplies.item) {
-      merged.replies = mergedReplies as typeof merged.replies;
-    }
-
-    merged.lastUpdated = resolveCrawlingConfigLastUpdated({
-      previous: conflict.existing,
-      next: merged,
-      preferredLastUpdated: conflict.incoming.lastUpdated,
-    });
-
-    return merged;
-  };
-
-  const handleApplyImport = (conflicts: ConflictItem[]) => {
-    const mergedMap = new Map(
-      conflicts.map((conflict) => [conflict.existing.domain, buildMergedConfig(conflict)]),
-    );
-    const baseConfigs = configs.map((config) => mergedMap.get(config.domain) || config);
-    const newConfigs = importAdditions.filter((config) => !mergedMap.has(config.domain));
-    const merged = [...baseConfigs, ...newConfigs];
-    onSettingsChange({ crawlingConfigs: merged });
+    const next = [
+      ...configs.map((config) => replacements.get(config.domain) ?? config),
+      ...importAdditions,
+    ];
+    if (!(await saveConfigs(next, preview.fingerprint))) return;
+    closeImport();
+    if (preview.origin === 'editor') closeEditor();
     if (isRemoteSync) {
       showToast(
         t('options.crawlingConfigs.syncSuccessWithCount', {
-          added: newConfigs.length,
-          updated: mergedMap.size,
+          added: importAdditions.length,
+          updated: replacements.size,
         }),
         'success',
       );
-      if (typeof ExtensionAPI.dismissCrawlingConfigUpdate === 'function') {
-        void ExtensionAPI.dismissCrawlingConfigUpdate({ dismissRemaining: true })
-          .then((nextState) => {
-            if (nextState) {
-              onUpdateStateChange?.(nextState);
-            }
-          })
-          .catch(() => undefined);
-      }
+      if (preview.remoteFingerprint) await dismissUpdate(preview.remoteFingerprint, true);
+    } else {
+      showToast(t('options.savedSuccess'), 'success');
     }
-    closeImport();
   };
 
   const openRemoteConfigsPreview = useCallback(
-    async (cachedRemoteConfigs?: CrawlingConfig[]) => {
+    async (cached?: CrawlingConfigUpdateState | null) => {
+      const request = ++previewRequestRef.current;
+      setSyncing(true);
+      setSaveError(null);
       try {
-        setSyncing(true);
-        let remoteConfigs: unknown[] | undefined = cachedRemoteConfigs;
-        if (!remoteConfigs || remoteConfigs.length === 0) {
-          const response = await fetch(API.CRAWLING_CONFIGS_RAW_URL);
-          if (!response.ok) {
-            throw new Error(`Failed to fetch: ${response.statusText}`);
-          }
-          remoteConfigs = (await response.json()) as unknown[];
+        const state = cached?.remoteConfigs?.length
+          ? cached
+          : await ExtensionAPI.checkCrawlingConfigUpdates(true);
+        if (unmountedRef.current || request !== previewRequestRef.current) return;
+        if (!state || (!cached?.remoteConfigs?.length && state.lastError) || !state.remoteConfigs) {
+          showToast(t('options.crawlingConfigs.syncError'), 'error');
+          return;
         }
-
-        const result = processConfigs(remoteConfigs, true);
-        if (result && result.additions === 0 && result.conflicts === 0) {
+        onUpdateStateChange?.(state);
+        const result = processConfigs(state.remoteConfigs, 'remote', state.remoteFingerprint);
+        if (result && !result.additions && !result.conflicts) {
           showToast(t('options.crawlingConfigs.syncNoChanges'), 'info');
         }
       } catch (error) {
-        Logger.error('Failed to sync configs:', { error });
+        if (unmountedRef.current || request !== previewRequestRef.current) return;
+        Logger.error('[ConfigSettings] Failed to check remote rules', { error });
         showToast(t('options.crawlingConfigs.syncError'), 'error');
       } finally {
-        setSyncing(false);
+        if (!unmountedRef.current) setSyncing(false);
       }
     },
-    [processConfigs, showToast, t],
+    [processConfigs, showToast, t, onUpdateStateChange],
   );
 
   const handleSyncRemoteConfirm = async () => {
@@ -389,109 +302,45 @@ export const ConfigSettings: React.FC<Props> = ({
     await openRemoteConfigsPreview();
   };
 
-  const handleCheckUpdatesNow = async () => {
-    if (typeof ExtensionAPI.checkCrawlingConfigUpdates !== 'function') {
-      await openRemoteConfigsPreview();
-      return;
-    }
-
-    try {
-      setCheckingUpdates(true);
-      const nextState = await ExtensionAPI.checkCrawlingConfigUpdates(true);
-      if (!nextState) {
-        return;
-      }
-      onUpdateStateChange?.(nextState);
-      if (nextState.lastError) {
-        showToast(t('options.crawlingConfigs.syncError'), 'error');
-        return;
-      }
-      if (nextState.hasUpdate && nextState.remoteConfigs && nextState.remoteConfigs.length > 0) {
-        processConfigs(nextState.remoteConfigs, true);
-        return;
-      }
-      showToast(t('options.crawlingConfigs.syncNoChanges'), 'info');
-    } catch (error) {
-      Logger.error('Failed to check remote config updates:', { error });
-      showToast(t('options.crawlingConfigs.syncError'), 'error');
-    } finally {
-      setCheckingUpdates(false);
-    }
-  };
-
-  const handleDismissUpdate = () => {
-    if (updateState) {
-      onUpdateStateChange?.({ ...updateState, hasUpdate: false });
-    }
-    if (typeof ExtensionAPI.dismissCrawlingConfigUpdate === 'function') {
-      void ExtensionAPI.dismissCrawlingConfigUpdate()
-        .then((nextState) => {
-          if (nextState) {
-            onUpdateStateChange?.(nextState);
-          }
-        })
-        .catch(() => undefined);
-    }
-  };
-
-  const latestOpenRemoteConfigsPreviewRef = useRef(openRemoteConfigsPreview);
-  const latestUpdateStateRef = useRef(updateState);
-  const latestOnUpdateStateChangeRef = useRef(onUpdateStateChange);
-  latestOpenRemoteConfigsPreviewRef.current = openRemoteConfigsPreview;
-  latestUpdateStateRef.current = updateState;
-  latestOnUpdateStateChangeRef.current = onUpdateStateChange;
+  const initialPreviewRef = useRef(openRemoteConfigsPreview);
+  initialPreviewRef.current = openRemoteConfigsPreview;
 
   useEffect(() => {
+    unmountedRef.current = false;
     return () => {
       unmountedRef.current = true;
     };
   }, []);
 
   useEffect(() => {
-    if (initialAction !== 'sync' || appliedInitialActionRef.current) {
-      return;
-    }
+    if (initialAction !== 'sync' || appliedInitialActionRef.current) return;
     appliedInitialActionRef.current = true;
-
-    if (typeof window !== 'undefined' && window.history?.replaceState) {
-      const url = new URL(window.location.href);
-      if (url.searchParams.has('action')) {
-        url.searchParams.delete('action');
-        window.history.replaceState(null, '', `${url.pathname}${url.search}${url.hash}`);
-      }
-    }
-
+    const request = ++previewRequestRef.current;
+    const url = new URL(window.location.href);
+    url.searchParams.delete('action');
+    window.history.replaceState(null, '', url.toString());
     void (async () => {
-      let cached = latestUpdateStateRef.current?.remoteConfigs;
-      if (
-        (!cached || cached.length === 0) &&
-        typeof ExtensionAPI.getCrawlingConfigUpdateState === 'function'
-      ) {
+      let cached = updateState;
+      if (!cached?.remoteConfigs?.length) {
         try {
-          const latestState = await ExtensionAPI.getCrawlingConfigUpdateState();
-          if (latestState) {
-            if (!unmountedRef.current) {
-              latestOnUpdateStateChangeRef.current?.(latestState);
-            }
-            cached = latestState.remoteConfigs;
-          }
-        } catch {
-          // Fallback to direct fetch in openRemoteConfigsPreview
+          cached = await ExtensionAPI.getCrawlingConfigUpdateState();
+        } catch (error) {
+          Logger.warn('[ConfigSettings] Failed to load cached rules', { error });
         }
       }
-      if (!unmountedRef.current) {
-        await latestOpenRemoteConfigsPreviewRef.current(cached);
-      }
+      if (!unmountedRef.current && request === previewRequestRef.current)
+        await initialPreviewRef.current(cached);
     })();
-  }, [initialAction]);
+  }, [initialAction, updateState]);
 
-  const handleSave = () => {
+  const handleSave = async () => {
     if (tempConfig) {
       const filterConfiguredFields = (fields: CrawlingConfig['fields']) =>
         fields.filter((field) => field.rule.selector.trim().length > 0);
       const cleanedFields = filterConfiguredFields(tempConfig.fields);
       const result = crawlingConfigSchema.safeParse({
         ...tempConfig,
+        domain: tempConfig.domain.trim().toLowerCase(),
         fields: cleanedFields,
         loadMoreBtn: tempConfig.loadMoreBtn?.selector.trim() ? tempConfig.loadMoreBtn : undefined,
         videoTime: tempConfig.videoTime?.selector.trim() ? tempConfig.videoTime : undefined,
@@ -514,7 +363,20 @@ export const ConfigSettings: React.FC<Props> = ({
         return;
       }
       const draft = result.data;
-      const exists = configs.find((c) => c.id === draft.id);
+      if (
+        configs.some(
+          (config) => config.id !== draft.id && config.domain.trim().toLowerCase() === draft.domain,
+        )
+      ) {
+        setSaveError(t('options.crawlingConfigs.duplicateDomain'));
+        return;
+      }
+      if (staleDraft) {
+        setSaveError(null);
+        processConfigs([draft], 'editor');
+        return;
+      }
+      const exists = latestRule;
       const savedConfig = exists
         ? {
             ...draft,
@@ -533,220 +395,274 @@ export const ConfigSettings: React.FC<Props> = ({
       } else {
         newConfigs = [...configs, savedConfig];
       }
-      onSettingsChange({ crawlingConfigs: newConfigs });
-      setEditingId(null);
-      setTempConfig(null);
+      if (await saveConfigs(newConfigs, fingerprint)) {
+        closeEditor();
+        showToast(t('options.savedSuccess'), 'success');
+      }
     }
   };
 
-  if (editingId && tempConfig) {
+  const importDialog = (
+    <ConfigImportDialog
+      isOpen={importOpen}
+      isRemoteSync={isRemoteSync}
+      importFileName={importFileName}
+      importError={importError}
+      saveError={stalePreview ? t('options.crawlingConfigs.ruleConflict') : saveError}
+      saving={saving}
+      onCompareLatest={
+        stalePreview
+          ? () => {
+              setSaveError(null);
+              refreshPreview();
+            }
+          : undefined
+      }
+      importAdditions={importAdditions}
+      importConflicts={importConflicts}
+      onClose={() => {
+        setSaveError(null);
+        closeImport();
+      }}
+      onApply={handleApplyImport}
+      onConflictChange={setChoice}
+      onAllConflictsChange={setAllChoices}
+    />
+  );
+  if (tempConfig) {
     return (
-      <CrawlingConfigEditor
-        config={tempConfig}
-        onChange={setTempConfig}
-        onCancel={() => {
-          setEditingId(null);
-          setTempConfig(null);
-        }}
-        onSave={handleSave}
-      />
+      <>
+        <fieldset disabled={saving}>
+          {(saveError || staleDraft) && (
+            <p role="alert" className="mb-4 text-sm" style={{ color: 'var(--accent-danger)' }}>
+              {staleDraft ? t('options.crawlingConfigs.ruleConflict') : saveError}
+            </p>
+          )}
+          <CrawlingConfigEditor
+            config={tempConfig}
+            onChange={(next) => {
+              setSaveError(null);
+              setTempConfig({ ...next, fieldValidation: undefined });
+            }}
+            onCancel={closeEditor}
+            onSave={handleSave}
+            compareLatest={staleDraft}
+          />
+        </fieldset>
+        {importDialog}
+      </>
     );
   }
 
   return (
     <div className="theme-card p-6">
-      <div className="flex flex-wrap justify-between items-start gap-4 mb-5">
-        <div>
-          <h2
-            className="text-lg font-bold font-serif-editorial"
-            style={{ color: 'var(--text-primary)' }}
-          >
-            {t('options.crawlingConfigs.title')}
-          </h2>
-          <p className="text-sm mt-1" style={{ color: 'var(--text-muted)' }}>
-            {t('options.crawlingConfigs.subtitle')}
+      <fieldset disabled={saving}>
+        {!importOpen && saveError && (
+          <p role="alert" className="mb-4 text-sm" style={{ color: 'var(--accent-danger)' }}>
+            {saveError}
           </p>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          <button
-            onClick={() => setSyncDialogOpen(true)}
-            disabled={syncing}
-            className="theme-button-secondary px-3.5 py-2 text-xs inline-flex items-center gap-1.5 disabled:opacity-50"
-          >
-            <RefreshIcon size={14} className={syncing ? 'animate-spin' : ''} />
-            <span>
-              {syncing
-                ? t('options.crawlingConfigs.syncing')
-                : t('options.crawlingConfigs.syncRemote')}
-            </span>
-          </button>
-          <label className="theme-button-secondary px-3.5 py-2 text-xs inline-flex items-center gap-1.5 cursor-pointer">
-            <DownloadIcon size={14} />
-            <span>{t('options.crawlingConfigs.importConfig')}</span>
-            <input type="file" accept=".json" onChange={handleImportFile} className="hidden" />
-          </label>
-          <button
-            onClick={handleExportSelected}
-            className="theme-button-secondary px-3.5 py-2 text-xs inline-flex items-center gap-1.5"
-          >
-            <UploadIcon size={14} />
-            <span>{t('options.crawlingConfigs.exportConfig')}</span>
-          </button>
-          <button onClick={handleAdd} className="theme-button-primary px-3.5 py-2 text-xs">
-            {t('options.crawlingConfigs.newConfig')}
-          </button>
-        </div>
-      </div>
-      {exportError && (
-        <div className="mb-4 text-sm" style={{ color: 'var(--accent-danger)' }}>
-          {exportError}
-        </div>
-      )}
-
-      <div
-        className="mb-5 p-3.5 rounded-xl border flex flex-wrap items-center justify-between gap-3"
-        style={{
-          backgroundColor: 'var(--bg-secondary)',
-          borderColor: 'var(--border-primary)',
-        }}
-      >
-        <div className="flex flex-wrap items-center gap-4">
-          <label
-            className="inline-flex items-center gap-2 text-xs font-medium cursor-pointer"
-            style={{ color: 'var(--text-primary)' }}
-          >
-            <input
-              type="checkbox"
-              checked={
-                settings.autoCheckCrawlingConfigUpdates ?? CRAWLING_CONFIG_UPDATE.DEFAULT_ENABLED
-              }
-              onChange={(e) =>
-                onSettingsChange({ autoCheckCrawlingConfigUpdates: e.target.checked })
-              }
-              className="h-4 w-4 rounded"
-              style={{ borderColor: 'var(--border-primary)' }}
-            />
-            <span>{t('options.crawlingConfigs.autoCheckUpdates')}</span>
-          </label>
-
-          <label className="inline-flex items-center gap-2 text-xs">
-            <span style={{ color: 'var(--text-muted)' }}>
-              {t('options.crawlingConfigs.autoCheckInterval')}
-            </span>
-            <select
-              aria-label={t('options.crawlingConfigs.autoCheckInterval')}
-              value={
-                settings.crawlingConfigUpdateCheckIntervalHours ??
-                CRAWLING_CONFIG_UPDATE.DEFAULT_INTERVAL_HOURS
-              }
-              disabled={!(settings.autoCheckCrawlingConfigUpdates ?? true)}
-              onChange={(e) =>
-                onSettingsChange({
-                  crawlingConfigUpdateCheckIntervalHours: Number(e.target.value),
-                })
-              }
-              className="theme-input text-xs py-1 px-2 disabled:opacity-50"
+        )}
+        <div className="flex flex-wrap justify-between items-start gap-4 mb-5">
+          <div>
+            <h2
+              className="text-lg font-bold font-serif-editorial"
+              style={{ color: 'var(--text-primary)' }}
             >
-              <option value={12}>{t('options.crawlingConfigs.interval12Hours')}</option>
-              <option value={24}>{t('options.crawlingConfigs.interval24Hours')}</option>
-              <option value={168}>{t('options.crawlingConfigs.interval7Days')}</option>
-            </select>
-          </label>
+              {t('options.crawlingConfigs.title')}
+            </h2>
+            <p className="text-sm mt-1" style={{ color: 'var(--text-muted)' }}>
+              {t('options.crawlingConfigs.subtitle')}
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <button
+              onClick={() => setSyncDialogOpen(true)}
+              disabled={syncing}
+              className="theme-button-secondary px-3.5 py-2 text-xs inline-flex items-center gap-1.5 disabled:opacity-50"
+            >
+              <RefreshIcon size={14} className={syncing ? 'animate-spin' : ''} />
+              <span>
+                {syncing
+                  ? t('options.crawlingConfigs.syncing')
+                  : t('options.crawlingConfigs.syncRemote')}
+              </span>
+            </button>
+            <label className="theme-button-secondary px-3.5 py-2 text-xs inline-flex items-center gap-1.5 cursor-pointer focus-within:ring-2 focus-within:ring-[var(--border-focus)]">
+              <DownloadIcon size={14} />
+              <span>{t('options.crawlingConfigs.importConfig')}</span>
+              <input
+                type="file"
+                accept=".json"
+                onChange={(event) => {
+                  previewRequestRef.current++;
+                  handleImportFile(event);
+                }}
+                className="sr-only"
+              />
+            </label>
+            <button
+              onClick={handleExportSelected}
+              className="theme-button-secondary px-3.5 py-2 text-xs inline-flex items-center gap-1.5"
+            >
+              <UploadIcon size={14} />
+              <span>{t('options.crawlingConfigs.exportConfig')}</span>
+            </button>
+            <button onClick={handleAdd} className="theme-button-primary px-3.5 py-2 text-xs">
+              {t('options.crawlingConfigs.newConfig')}
+            </button>
+          </div>
         </div>
+        {exportError && (
+          <div className="mb-4 text-sm" style={{ color: 'var(--accent-danger)' }}>
+            {exportError}
+          </div>
+        )}
 
-        <div className="flex flex-wrap items-center gap-3">
-          <span className="text-xs tabular-nums" style={{ color: 'var(--text-muted)' }}>
-            {updateState?.lastCheckedAt
-              ? t('options.crawlingConfigs.lastChecked', {
-                  time: new Date(updateState.lastCheckedAt).toLocaleString(i18n?.resolvedLanguage),
-                })
-              : t('options.crawlingConfigs.neverChecked')}
-          </span>
-          <button
-            type="button"
-            onClick={() => void handleCheckUpdatesNow()}
-            disabled={checkingUpdates || syncing}
-            className="theme-button-secondary px-3 py-1.5 text-xs inline-flex items-center gap-1.5 disabled:opacity-50"
-          >
-            <RefreshIcon size={13} className={checkingUpdates ? 'animate-spin' : ''} />
-            <span>
-              {checkingUpdates
-                ? t('options.crawlingConfigs.checking')
-                : t('options.crawlingConfigs.checkNow')}
-            </span>
-          </button>
-        </div>
-      </div>
-
-      {updateState?.hasUpdate && updateState.summary.totalChanges > 0 && (
         <div
-          role="status"
-          className="mb-5 p-4 rounded-xl border flex flex-wrap items-center justify-between gap-3"
+          className="mb-5 p-3.5 rounded-xl border flex flex-wrap items-center justify-between gap-3"
           style={{
-            backgroundColor: 'var(--accent-warning-soft)',
-            borderColor: 'rgba(217, 119, 6, 0.35)',
+            backgroundColor: 'var(--bg-secondary)',
+            borderColor: 'var(--border-primary)',
           }}
         >
-          <div className="min-w-0">
-            <div className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>
-              {t('options.crawlingConfigs.updateAvailableTitle', {
-                count: updateState.summary.totalChanges,
-              })}
-            </div>
-            <div
-              className="text-xs mt-1 font-mono-code break-all"
-              style={{ color: 'var(--text-secondary)' }}
+          <div className="flex flex-wrap items-center gap-4">
+            <label
+              className="inline-flex items-center gap-2 text-xs font-medium cursor-pointer"
+              style={{ color: 'var(--text-primary)' }}
             >
-              {t('options.crawlingConfigs.updateAvailableDomains', {
-                domains: [
-                  ...updateState.summary.addedDomains,
-                  ...updateState.summary.updatedDomains,
-                ].join(', '),
-              })}
-            </div>
+              <input
+                type="checkbox"
+                checked={
+                  settings.autoCheckCrawlingConfigUpdates ?? CRAWLING_CONFIG_UPDATE.DEFAULT_ENABLED
+                }
+                onChange={(e) =>
+                  onSettingsChange({ autoCheckCrawlingConfigUpdates: e.target.checked })
+                }
+                className="h-4 w-4 rounded"
+                style={{ borderColor: 'var(--border-primary)' }}
+              />
+              <span>{t('options.crawlingConfigs.autoCheckUpdates')}</span>
+            </label>
+
+            <label className="inline-flex items-center gap-2 text-xs">
+              <span style={{ color: 'var(--text-muted)' }}>
+                {t('options.crawlingConfigs.autoCheckInterval')}
+              </span>
+              <select
+                aria-label={t('options.crawlingConfigs.autoCheckInterval')}
+                value={
+                  settings.crawlingConfigUpdateCheckIntervalHours ??
+                  CRAWLING_CONFIG_UPDATE.DEFAULT_INTERVAL_HOURS
+                }
+                disabled={!(settings.autoCheckCrawlingConfigUpdates ?? true)}
+                onChange={(e) =>
+                  onSettingsChange({
+                    crawlingConfigUpdateCheckIntervalHours: Number(e.target.value),
+                  })
+                }
+                className="theme-input text-xs py-1 px-2 disabled:opacity-50"
+              >
+                {[...intervals]
+                  .sort((a, b) => a - b)
+                  .map((hours) => (
+                    <option key={hours} value={hours}>
+                      {hours === 12
+                        ? t('options.crawlingConfigs.interval12Hours')
+                        : hours === 24
+                          ? t('options.crawlingConfigs.interval24Hours')
+                          : hours === 168
+                            ? t('options.crawlingConfigs.interval7Days')
+                            : t('options.crawlingConfigs.intervalHours', { hours })}
+                    </option>
+                  ))}
+              </select>
+            </label>
           </div>
-          <div className="flex items-center gap-2 shrink-0">
+
+          <div className="flex flex-wrap items-center gap-3">
+            <span className="text-xs tabular-nums" style={{ color: 'var(--text-muted)' }}>
+              {updateState?.lastCheckedAt
+                ? t('options.crawlingConfigs.lastChecked', {
+                    time: new Date(updateState.lastCheckedAt).toLocaleString(
+                      i18n?.resolvedLanguage,
+                    ),
+                  })
+                : t('options.crawlingConfigs.neverChecked')}
+            </span>
             <button
               type="button"
-              onClick={handleDismissUpdate}
-              className="theme-button-secondary px-3 py-1.5 text-xs"
-            >
-              {t('options.crawlingConfigs.dismissUpdate')}
-            </button>
-            <button
-              type="button"
-              onClick={() => void openRemoteConfigsPreview(updateState.remoteConfigs)}
+              onClick={() => void openRemoteConfigsPreview()}
               disabled={syncing}
-              className="theme-button-primary px-3.5 py-1.5 text-xs disabled:opacity-50"
+              className="theme-button-secondary px-3 py-1.5 text-xs inline-flex items-center gap-1.5 disabled:opacity-50"
             >
-              {t('options.crawlingConfigs.reviewAndUpdate')}
+              <RefreshIcon size={13} className={syncing ? 'animate-spin' : ''} />
+              <span>
+                {syncing
+                  ? t('options.crawlingConfigs.checking')
+                  : t('options.crawlingConfigs.checkNow')}
+              </span>
             </button>
           </div>
         </div>
-      )}
 
-      <ConfigList
-        configs={configs}
-        exportSelection={exportSelection}
-        onSelectionChange={(id, selected) =>
-          setExportSelection((prev) => ({ ...prev, [id]: selected }))
-        }
-        onEdit={handleEdit}
-        onDelete={handleDelete}
-      />
+        {updateState?.hasUpdate && updateState.summary.totalChanges > 0 && (
+          <div
+            role="status"
+            className="mb-5 p-4 rounded-xl border flex flex-wrap items-center justify-between gap-3"
+            style={{
+              backgroundColor: 'var(--accent-warning-soft)',
+              borderColor: 'rgba(217, 119, 6, 0.35)',
+            }}
+          >
+            <div className="min-w-0">
+              <div className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>
+                {t('options.crawlingConfigs.updateAvailableTitle', {
+                  count: updateState.summary.totalChanges,
+                })}
+              </div>
+              <div
+                className="text-xs mt-1 font-mono-code break-all"
+                style={{ color: 'var(--text-secondary)' }}
+              >
+                {t('options.crawlingConfigs.updateAvailableDomains', {
+                  domains: [
+                    ...updateState.summary.addedDomains,
+                    ...updateState.summary.updatedDomains,
+                  ].join(', '),
+                })}
+              </div>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => void dismissUpdate(updateState.remoteFingerprint)}
+                className="theme-button-secondary px-3 py-1.5 text-xs"
+              >
+                {t('options.crawlingConfigs.dismissUpdate')}
+              </button>
+              <button
+                type="button"
+                onClick={() => void openRemoteConfigsPreview(updateState)}
+                disabled={syncing}
+                className="theme-button-primary px-3.5 py-1.5 text-xs disabled:opacity-50"
+              >
+                {t('options.crawlingConfigs.reviewAndUpdate')}
+              </button>
+            </div>
+          </div>
+        )}
 
-      <ConfigImportDialog
-        isOpen={importOpen}
-        isRemoteSync={isRemoteSync}
-        importFileName={importFileName}
-        importError={importError}
-        importAdditions={importAdditions}
-        importConflicts={importConflicts}
-        onClose={closeImport}
-        onApply={handleApplyImport}
-        onConflictChange={setChoice}
-        onAllConflictsChange={setAllChoices}
-      />
+        <ConfigList
+          configs={configs}
+          exportSelection={exportSelection}
+          onSelectionChange={(id, selected) =>
+            setExportSelection((prev) => ({ ...prev, [id]: selected }))
+          }
+          onEdit={handleEdit}
+          onDelete={handleDelete}
+        />
+      </fieldset>
+      {importDialog}
 
       <ConfigSyncDialog
         isOpen={syncDialogOpen}

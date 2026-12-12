@@ -11,7 +11,15 @@ function makeStartAnalysisMessage(comments: unknown[]): Message {
 }
 
 describe('validateMessagePayload START_ANALYSIS comments', () => {
-  it('accepts comments written by the AI fallback extraction path without timestamp', () => {
+  it('accepts a history reference but rejects an empty direct request', () => {
+    const ref = { type: 'START_ANALYSIS' as const, payload: { historyId: 'history-1' } };
+    expect(validateMessagePayload(ref)).toEqual(ref);
+    expect(() => validateMessagePayload(makeStartAnalysisMessage([]))).toThrowError(
+      /START_ANALYSIS/,
+    );
+  });
+
+  it('accepts legacy comments without timestamp', () => {
     const message = makeStartAnalysisMessage([
       { id: 'a', username: 'u', content: 'c', likes: 0, replies: [] },
     ]);
@@ -21,8 +29,8 @@ describe('validateMessagePayload START_ANALYSIS comments', () => {
       { type: 'START_ANALYSIS' }
     >;
 
-    expect(validated.payload.comments[0].timestamp).toBe(ANALYSIS_FORMAT.UNKNOWN_TIMESTAMP);
-    expect(validated.payload.comments[0].likes).toBe(0);
+    expect(validated.payload.comments![0].timestamp).toBe(ANALYSIS_FORMAT.UNKNOWN_TIMESTAMP);
+    expect(validated.payload.comments![0].likes).toBe(0);
   });
 
   it('recovers legacy rows with non-string timestamp and non-number likes', () => {
@@ -35,8 +43,8 @@ describe('validateMessagePayload START_ANALYSIS comments', () => {
       { type: 'START_ANALYSIS' }
     >;
 
-    expect(validated.payload.comments[0].timestamp).toBe(ANALYSIS_FORMAT.UNKNOWN_TIMESTAMP);
-    expect(validated.payload.comments[0].likes).toBe(0);
+    expect(validated.payload.comments![0].timestamp).toBe(ANALYSIS_FORMAT.UNKNOWN_TIMESTAMP);
+    expect(validated.payload.comments![0].likes).toBe(0);
   });
 
   it('keeps declared optional fields instead of stripping them', () => {
@@ -58,8 +66,8 @@ describe('validateMessagePayload START_ANALYSIS comments', () => {
       { type: 'START_ANALYSIS' }
     >;
 
-    expect(validated.payload.comments[0].userId).toBe('u-1');
-    expect(validated.payload.comments[0].platform).toBe('example.com');
+    expect(validated.payload.comments![0].userId).toBe('u-1');
+    expect(validated.payload.comments![0].platform).toBe('example.com');
   });
 
   it('still rejects comments missing required identity fields', () => {

@@ -37,14 +37,20 @@ export type SettingsMessage =
   | { type: 'IMPORT_SETTINGS'; payload: { data: string } }
   | { type: 'CACHE_SELECTOR'; payload: { hostname: string; selector: string } }
   | { type: 'GET_CRAWLING_CONFIG'; payload: { domain: string } }
-  | { type: 'SAVE_CRAWLING_CONFIG'; payload: { config: CrawlingConfig } }
   | {
       type: 'UPDATE_FIELD_VALIDATION';
-      payload: { domain: string; fieldValidation: Record<string, FieldValidationStatus> };
+      payload: {
+        domain: string;
+        fieldValidation: Record<string, FieldValidationStatus>;
+        expectedRuleFingerprint: string;
+      };
     }
   | { type: 'GET_CRAWLING_CONFIG_UPDATE_STATE'; payload?: never }
   | { type: 'CHECK_CRAWLING_CONFIG_UPDATES'; payload?: { force?: boolean } }
-  | { type: 'DISMISS_CRAWLING_CONFIG_UPDATE'; payload?: { dismissRemaining?: boolean } };
+  | {
+      type: 'DISMISS_CRAWLING_CONFIG_UPDATE';
+      payload?: { dismissRemaining?: boolean; expectedRemoteFingerprint?: string };
+    };
 
 export type ExtractionMessage =
   | {
@@ -94,6 +100,7 @@ export type ExtractionMessage =
   | {
       type: 'CONFIG_GENERATION_COMPLETED';
       payload: {
+        config?: CrawlingConfig;
         taskId: string;
         success: boolean;
         error?: string;
@@ -109,7 +116,7 @@ export type AnalysisMessage =
   | {
       type: 'START_ANALYSIS';
       payload: {
-        comments: Comment[];
+        comments?: Comment[];
         historyId?: string;
         promptTemplate?: string;
         language?: string;
@@ -129,13 +136,20 @@ export type AnalysisMessage =
         historyId: string;
       };
     }
-  | { type: 'AI_ANALYZE_STRUCTURE'; payload: { prompt: string } }
-  | { type: 'AI_EXTRACT_CONTENT'; payload: { chunks: string[]; systemPrompt?: string } };
+  | { type: 'AI_ANALYZE_STRUCTURE'; payload: { prompt: string; taskId: string } };
 
 export type TaskMessage =
   | { type: 'TASK_UPDATE'; payload: Task }
   | { type: 'GET_TASK_STATUS'; payload?: { taskId?: string } }
   | { type: 'CANCEL_TASK'; payload: { taskId: string } };
+
+export interface HistorySummary {
+  id: string;
+  commentsCount: number;
+  extractedAt: number;
+  analyzedAt?: number;
+  hasAnalysis: boolean;
+}
 
 export type HistoryMessage =
   | {
@@ -148,7 +162,7 @@ export type HistoryMessage =
         metadataOnly?: boolean;
       };
     }
-  | { type: 'GET_HISTORY_BY_URL'; payload: { url: string } }
+  | { type: 'GET_HISTORY_BY_URL'; payload: { url: string; metadataOnly?: boolean } }
   | { type: 'DELETE_HISTORY'; payload: { id: string } }
   | { type: 'CLEAR_ALL_HISTORY'; payload?: never };
 
@@ -166,7 +180,7 @@ export type ExportMessage = {
 
 export interface GenerateCrawlingConfigMessage {
   type: 'GENERATE_CRAWLING_CONFIG';
-  payload: { prompt: string };
+  payload: { prompt: string; taskId: string };
 }
 
 export type Message =

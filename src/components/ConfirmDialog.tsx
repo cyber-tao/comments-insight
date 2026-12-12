@@ -92,7 +92,7 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
             style={
               destructive
                 ? {
-                    backgroundColor: 'var(--accent-danger)',
+                    backgroundColor: 'var(--accent-danger-fill)',
                   }
                 : undefined
             }

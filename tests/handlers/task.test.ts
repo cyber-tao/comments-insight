@@ -8,7 +8,7 @@ describe('Task Handlers', () => {
   const mockTaskManager = {
     getTask: vi.fn(),
     getAllTasks: vi.fn(),
-    cancelTask: vi.fn(),
+    cancelTask: vi.fn().mockResolvedValue(true),
   } as unknown as Record<string, ReturnType<typeof vi.fn>>;
 
   const context = {
@@ -99,10 +99,13 @@ describe('Task Handlers', () => {
   });
 
   describe('handleCancelTask', () => {
-    it('should cancel extract task and send message to content script', () => {
+    it('should cancel extract task and send message to content script', async () => {
       const extractTask: Task = {
         ...mockTask,
         type: 'extract',
+        status: 'failed',
+        interruptedByRestart: true,
+        sourceDocumentId: 'source',
         tabId: 1,
       };
 
@@ -114,18 +117,22 @@ describe('Task Handlers', () => {
         payload: { taskId: 'task-123' },
       };
 
-      const result = handleCancelTask(message, context);
+      const result = await handleCancelTask(message, context);
 
       expect(result).toEqual({ success: true });
       expect(mockTaskManager.getTask).toHaveBeenCalledWith('task-123');
-      expect(sendMessageMock).toHaveBeenCalledWith(1, {
-        type: 'CANCEL_EXTRACTION',
-        payload: { taskId: 'task-123' },
-      });
+      expect(sendMessageMock).toHaveBeenCalledWith(
+        1,
+        {
+          type: 'CANCEL_EXTRACTION',
+          payload: { taskId: 'task-123' },
+        },
+        { documentId: 'source' },
+      );
       expect(mockTaskManager.cancelTask).toHaveBeenCalledWith('task-123');
     });
 
-    it('should cancel analyze task without sending message to content script', () => {
+    it('should cancel analyze task without sending message to content script', async () => {
       const analyzeTask: Task = {
         ...mockTask,
         type: 'analyze',
@@ -138,7 +145,7 @@ describe('Task Handlers', () => {
         payload: { taskId: 'task-456' },
       };
 
-      const result = handleCancelTask(message, context);
+      const result = await handleCancelTask(message, context);
 
       expect(result).toEqual({ success: true });
       expect(mockTaskManager.getTask).toHaveBeenCalledWith('task-456');
@@ -146,10 +153,13 @@ describe('Task Handlers', () => {
       expect(mockTaskManager.cancelTask).toHaveBeenCalledWith('task-456');
     });
 
-    it('should cancel config task and send message to content script', () => {
+    it('should cancel config task and send message to content script', async () => {
       const configTask: Task = {
         ...mockTask,
         type: 'config',
+        status: 'failed',
+        interruptedByRestart: true,
+        sourceDocumentId: 'source',
         tabId: 2,
       };
 
@@ -161,41 +171,48 @@ describe('Task Handlers', () => {
         payload: { taskId: 'task-789' },
       };
 
-      const result = handleCancelTask(message, context);
+      const result = await handleCancelTask(message, context);
 
       expect(result).toEqual({ success: true });
       expect(mockTaskManager.getTask).toHaveBeenCalledWith('task-789');
-      expect(sendMessageMock).toHaveBeenCalledWith(2, {
-        type: 'CANCEL_EXTRACTION',
-        payload: { taskId: 'task-789' },
-      });
+      expect(sendMessageMock).toHaveBeenCalledWith(
+        2,
+        {
+          type: 'CANCEL_EXTRACTION',
+          payload: { taskId: 'task-789' },
+        },
+        { documentId: 'source' },
+      );
       expect(mockTaskManager.cancelTask).toHaveBeenCalledWith('task-789');
     });
 
-    it('should throw error when taskId is missing', () => {
+    it('should throw error when taskId is missing', async () => {
       const message: Extract<Message, { type: 'CANCEL_TASK' }> = {
         type: 'CANCEL_TASK',
         payload: { taskId: '' },
       };
 
-      expect(() => handleCancelTask(message, context)).toThrow(ExtensionError);
-      expect(() => handleCancelTask(message, context)).toThrow('Task ID is required');
+      await expect(handleCancelTask(message, context)).rejects.toThrow(ExtensionError);
+      await expect(handleCancelTask(message, context)).rejects.toThrow('Task ID is required');
     });
 
-    it('should throw error when payload is missing', () => {
+    it('should throw error when payload is missing', async () => {
       const message = {
         type: 'CANCEL_TASK' as const,
         payload: undefined,
       } as unknown as Extract<Message, { type: 'CANCEL_TASK' }>;
 
-      expect(() => handleCancelTask(message, context)).toThrow(ExtensionError);
-      expect(() => handleCancelTask(message, context)).toThrow('Task ID is required');
+      await expect(handleCancelTask(message, context)).rejects.toThrow(ExtensionError);
+      await expect(handleCancelTask(message, context)).rejects.toThrow('Task ID is required');
     });
 
-    it('should handle content script message error gracefully', () => {
+    it('should handle content script message error gracefully', async () => {
       const extractTask: Task = {
         ...mockTask,
         type: 'extract',
+        status: 'failed',
+        interruptedByRestart: true,
+        sourceDocumentId: 'source',
         tabId: 1,
       };
 
@@ -207,13 +224,13 @@ describe('Task Handlers', () => {
         payload: { taskId: 'task-123' },
       };
 
-      const result = handleCancelTask(message, context);
+      const result = await handleCancelTask(message, context);
 
       expect(result).toEqual({ success: true });
       expect(mockTaskManager.cancelTask).toHaveBeenCalledWith('task-123');
     });
 
-    it('should cancel task when task is null', () => {
+    it('rejects missing tasks instead of acknowledging cancellation', async () => {
       mockTaskManager.getTask.mockReturnValue(null);
 
       const message: Extract<Message, { type: 'CANCEL_TASK' }> = {
@@ -221,13 +238,22 @@ describe('Task Handlers', () => {
         payload: { taskId: 'non-existent' },
       };
 
-      const result = handleCancelTask(message, context);
-
-      expect(result).toEqual({ success: true });
-      expect(mockTaskManager.cancelTask).toHaveBeenCalledWith('non-existent');
+      await expect(handleCancelTask(message, context)).rejects.toMatchObject({
+        code: 'TASK_NOT_FOUND',
+      });
+      expect(mockTaskManager.cancelTask).not.toHaveBeenCalled();
     });
 
-    it('should not send message when extract task has no tabId', () => {
+    it('rejects terminal tasks without sending cancellation to the page', async () => {
+      mockTaskManager.getTask.mockReturnValue({ ...mockTask, status: 'completed' });
+      mockTaskManager.cancelTask.mockResolvedValueOnce(false);
+      await expect(
+        handleCancelTask({ type: 'CANCEL_TASK', payload: { taskId: 'task-123' } }, context),
+      ).rejects.toMatchObject({ code: 'VALIDATION_ERROR' });
+      expect(sendMessageMock).not.toHaveBeenCalled();
+    });
+
+    it('should not send message when extract task has no tabId', async () => {
       const extractTask: Task = {
         ...mockTask,
         type: 'extract',
@@ -241,7 +267,7 @@ describe('Task Handlers', () => {
         payload: { taskId: 'task-123' },
       };
 
-      const result = handleCancelTask(message, context);
+      const result = await handleCancelTask(message, context);
 
       expect(result).toEqual({ success: true });
       expect(sendMessageMock).not.toHaveBeenCalled();

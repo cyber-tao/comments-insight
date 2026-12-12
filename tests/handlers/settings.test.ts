@@ -5,7 +5,7 @@ import {
   handleImportSettings,
   handleCacheSelector,
   handleGetCrawlingConfig,
-  handleSaveCrawlingConfig,
+  handleUpdateFieldValidation,
   handleGetCrawlingConfigUpdateState,
   handleCheckCrawlingConfigUpdates,
   handleDismissCrawlingConfigUpdate,
@@ -19,11 +19,11 @@ describe('Settings Handlers', () => {
     saveSettings: vi.fn(),
     importSettings: vi.fn(),
     updateSelectorCache: vi.fn(),
+    updateFieldValidation: vi.fn(),
   };
 
   const mockCrawlingConfigStore = {
     getCrawlingConfig: vi.fn(),
-    saveCrawlingConfig: vi.fn(),
   };
 
   const mockAIService = {
@@ -436,70 +436,39 @@ describe('Settings Handlers', () => {
     });
   });
 
-  describe('handleSaveCrawlingConfig', () => {
-    it('should save crawling config successfully', async () => {
-      mockCrawlingConfigStore.saveCrawlingConfig.mockResolvedValue(undefined);
+  it('keeps the confirmed save when refreshing rule notifications fails', async () => {
+    mockCrawlingConfigUpdateService.reconcileWithLocalConfigs.mockRejectedValueOnce(
+      new Error('refresh failed'),
+    );
+    await expect(
+      handleSaveSettings(
+        {
+          type: 'SAVE_SETTINGS',
+          payload: { settings: { crawlingConfigs: [] } },
+        },
+        context,
+      ),
+    ).resolves.toEqual({ success: true });
+    expect(mockSettingsStore.saveSettings).toHaveBeenCalledOnce();
+  });
 
-      const config = createCrawlingConfig({
-        id: 'cfg_reddit',
-        domain: 'reddit.com',
-        siteName: 'Reddit',
-        container: { selector: '.commentarea', type: 'css' },
-        item: { selector: '.comment', type: 'css' },
-        fields: [
-          { name: 'username', rule: { selector: '.author', type: 'css' } },
-          { name: 'content', rule: { selector: '.body', type: 'css' } },
-          { name: 'timestamp', rule: { selector: 'time', type: 'css' } },
-        ],
-      });
-
-      const message: Extract<Message, { type: 'SAVE_CRAWLING_CONFIG' }> = {
-        type: 'SAVE_CRAWLING_CONFIG',
-        payload: { config },
-      };
-
-      const result = await handleSaveCrawlingConfig(message, context);
-
-      expect(result).toEqual({ success: true });
-      expect(mockCrawlingConfigStore.saveCrawlingConfig).toHaveBeenCalledWith(config);
-      expect(mockCrawlingConfigUpdateService.reconcileWithLocalConfigs).toHaveBeenCalledOnce();
-    });
-
-    it('should throw error when config is missing', async () => {
-      const message = {
-        type: 'SAVE_CRAWLING_CONFIG',
-        payload: {},
-      } as unknown as Extract<Message, { type: 'SAVE_CRAWLING_CONFIG' }>;
-
-      await expect(handleSaveCrawlingConfig(message, context)).rejects.toThrow(ExtensionError);
-      await expect(handleSaveCrawlingConfig(message, context)).rejects.toThrow(
-        'Valid config with domain is required',
-      );
-    });
-
-    it('should throw error when config domain is missing', async () => {
-      const invalidConfig = createCrawlingConfig({ domain: '' });
-
-      const message: Extract<Message, { type: 'SAVE_CRAWLING_CONFIG' }> = {
-        type: 'SAVE_CRAWLING_CONFIG',
-        payload: { config: invalidConfig },
-      };
-
-      await expect(handleSaveCrawlingConfig(message, context)).rejects.toThrow(
-        'Valid config with domain is required',
-      );
-    });
-
-    it('should throw error when config is null', async () => {
-      const message = {
-        type: 'SAVE_CRAWLING_CONFIG',
-        payload: { config: null },
-      } as unknown as Extract<Message, { type: 'SAVE_CRAWLING_CONFIG' }>;
-
-      await expect(handleSaveCrawlingConfig(message, context)).rejects.toThrow(
-        'Valid config with domain is required',
-      );
-    });
+  it('checks the version of the rule that was validated', async () => {
+    await handleUpdateFieldValidation(
+      {
+        type: 'UPDATE_FIELD_VALIDATION',
+        payload: {
+          domain: 'example.com',
+          fieldValidation: { item: 'success' },
+          expectedRuleFingerprint: 'original',
+        },
+      },
+      context,
+    );
+    expect(mockSettingsStore.updateFieldValidation).toHaveBeenCalledWith(
+      'example.com',
+      { item: 'success' },
+      'original',
+    );
   });
 
   describe('crawling config update state handlers', () => {

@@ -19,7 +19,6 @@ const i18nMock = vi.hoisted(() => ({
 vi.mock('../src/utils/i18n', () => ({
   default: i18nMock,
   changeLanguage: i18nMock.changeLanguage,
-  loadLocaleResource: vi.fn(async () => undefined),
   t: i18nMock.t ?? ((key: string) => key),
 }));
 
@@ -87,6 +86,9 @@ describe('BasicSettings', () => {
     expect(numberInput.value).toBe('');
     expect(onSettingsChange).not.toHaveBeenCalled();
     fireEvent.blur(numberInput);
+    expect(numberInput.value).toBe('');
+    expect(numberInput.getAttribute('aria-invalid')).toBe('true');
+    fireEvent.keyDown(numberInput, { key: 'Escape' });
     expect(numberInput.value).toBe('100');
 
     fireEvent.change(numberInput, { target: { value: '250' } });
@@ -143,6 +145,25 @@ describe('BasicSettings', () => {
     expect(select.value).toBe('system');
     expect((select.options[0] as HTMLOptionElement).value).toBe('system');
     expect((select.options[0] as HTMLOptionElement).textContent).toBe('options.themeSystem');
+  });
+
+  it('keeps out-of-range drafts local while allowing other controls to save', () => {
+    const onSettingsChange = vi.fn();
+    render(<BasicSettings settings={createSettings()} onSettingsChange={onSettingsChange} />);
+    const input = screen.getByLabelText('options.maxComments');
+    for (const value of ['0', '10001', '']) {
+      fireEvent.change(input, { target: { value } });
+      expect(input.getAttribute('aria-invalid')).toBe('true');
+      expect(screen.getByRole('alert')).toBeTruthy();
+    }
+    expect(onSettingsChange).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByLabelText('options.normalizeTimestamps'));
+    expect(onSettingsChange).toHaveBeenLastCalledWith({ normalizeTimestamps: false });
+    for (const value of ['1', '10000']) {
+      fireEvent.change(input, { target: { value } });
+      expect(screen.queryByRole('alert')).toBeNull();
+      expect(onSettingsChange).toHaveBeenLastCalledWith({ maxComments: Number(value) });
+    }
   });
 
   it('ignores invalid max comments input', () => {
@@ -252,25 +273,10 @@ describe('AdvancedSettings', () => {
       }),
     );
 
-    fireEvent.change(numericInputs[1], { target: { value: '4' } });
-    expect(onSettingsChange).toHaveBeenCalledWith(
-      expect.objectContaining({
-        domAnalysisConfig: expect.objectContaining({
-          initialDepth: 4,
-        }),
-      }),
-    );
-
-    fireEvent.change(numericInputs[2], { target: { value: '3' } });
-    expect(onSettingsChange).toHaveBeenCalledWith(
-      expect.objectContaining({
-        domAnalysisConfig: expect.objectContaining({
-          expandDepth: 3,
-        }),
-      }),
-    );
-
-    fireEvent.change(numericInputs[3], { target: { value: '12' } });
+    expect(numericInputs).toHaveLength(2);
+    expect(screen.queryByText('options.initialDepth')).toBeNull();
+    expect(screen.queryByText('options.expandDepth')).toBeNull();
+    fireEvent.change(numericInputs[1], { target: { value: '12' } });
     expect(onSettingsChange).toHaveBeenCalledWith(
       expect.objectContaining({
         domAnalysisConfig: expect.objectContaining({
@@ -298,11 +304,11 @@ describe('AdvancedSettings', () => {
       await Promise.resolve();
     });
 
-    fireEvent.change(screen.getByDisplayValue('5'), { target: { value: '6' } });
+    fireEvent.change(screen.getByDisplayValue('25'), { target: { value: '6' } });
     expect(onSettingsChange).toHaveBeenCalledWith(
       expect.objectContaining({
         domAnalysisConfig: {
-          initialDepth: 6,
+          maxDepth: 6,
         },
       }),
     );

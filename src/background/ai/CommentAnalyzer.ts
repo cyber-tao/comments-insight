@@ -46,43 +46,71 @@ export class CommentAnalyzer {
       sanitizedMetadata,
       resolvedLanguage,
     );
-    const commentBatches = this.splitCommentsForAnalysis(comments, config, promptOverheadTokens);
-    if (comments.length > 0 && commentBatches.length === 0) {
+    const batches = this.splitCommentsForAnalysis(comments, config, promptOverheadTokens);
+    if (!batches.length) {
       throw createAIError(ErrorCode.AI_INVALID_RESPONSE, TEXT.NO_ANALYZABLE_COMMENTS, {}, false);
     }
 
-    Logger.info('[CommentAnalyzer] Analyzing comments', {
-      batches: commentBatches.length,
-    });
-
-    const progressTracker = this.createAnalysisProgressTracker(commentBatches.length, onProgress);
-    progressTracker.reportWaiting();
-
-    if (commentBatches.length === 1) {
-      const result = await this.analyzeSingleBatch(
-        commentBatches[0],
-        config,
+    // Validate the actual rendered requests before sending any batch. A custom
+    // template may interpolate the same comment data more than once.
+    const budget =
+      config.contextWindowSize -
+      (config.maxOutputTokens || AI_CONST.DEFAULT_MAX_OUTPUT_TOKENS) -
+      AI_CONST.INPUT_TOKEN_BUFFER;
+    const prompts: string[] = [];
+    const prepare = (batch: Comment[]) => {
+      const { text, total } = PromptBuilder.serializeCommentsDense(batch);
+      const prompt = PromptBuilder.buildAnalysisPromptWrapper(
+        text,
         promptTemplate,
         sanitizedMetadata,
+        total,
+        resolvedLanguage,
+      );
+      if (Tokenizer.estimateTokens(prompt) <= budget) {
+        prompts.push(prompt);
+        return;
+      }
+      if (batch.length === 1) {
+        throw createAIError(
+          ErrorCode.INVALID_CONFIG,
+          'The rendered analysis prompt exceeds the context window. Shorten the template or increase the window.',
+          { messageKey: 'errors.analysisContextExceeded' },
+          false,
+        );
+      }
+      const middle = Math.floor(batch.length / 2);
+      prepare(batch.slice(0, middle));
+      prepare(batch.slice(middle));
+    };
+    batches.forEach(prepare);
+
+    Logger.info('[CommentAnalyzer] Analyzing comments', {
+      batches: prompts.length,
+    });
+
+    const progressTracker = this.createAnalysisProgressTracker(prompts.length, onProgress);
+    progressTracker.reportWaiting();
+
+    if (prompts.length === 1) {
+      const result = await this.analyzeSingleBatch(
+        prompts[0],
+        config,
         signal,
         timeout,
-        resolvedLanguage,
         (progress) => progressTracker.reportStreamProgress(0, progress),
       );
       progressTracker.reportBatchComplete(0);
       progressTracker.reportAllComplete();
       return result;
     } else {
-      const tasks = commentBatches.map((batch, index) => async () => {
+      const tasks = prompts.map((prompt, index) => async () => {
         try {
           const result = await this.analyzeSingleBatch(
-            batch,
+            prompt,
             config,
-            promptTemplate,
-            sanitizedMetadata,
             signal,
             timeout,
-            resolvedLanguage,
             (progress) => progressTracker.reportStreamProgress(index, progress),
           );
           progressTracker.reportBatchComplete(index);
@@ -237,24 +265,12 @@ export class CommentAnalyzer {
   }
 
   private async analyzeSingleBatch(
-    comments: Comment[],
+    prompt: string,
     config: AIConfig,
-    promptTemplate: string,
-    metadata?: AnalysisMetadata,
     signal?: AbortSignal,
     timeout?: number,
-    language: string = LANGUAGES.DEFAULT,
     onStreamProgress?: (progress: AIStreamProgress) => void,
   ): Promise<AnalysisResult> {
-    const serialized = PromptBuilder.serializeCommentsDense(comments);
-    const prompt = PromptBuilder.buildAnalysisPromptWrapper(
-      serialized.text,
-      promptTemplate,
-      metadata,
-      serialized.total,
-      language,
-    );
-
     const response = await this.aiService.callAI({
       prompt,
       config,
@@ -321,7 +337,7 @@ export class CommentAnalyzer {
     promptOverheadTokens: number = 0,
   ): Comment[][] {
     if (comments.length === 0) {
-      return [comments];
+      return [];
     }
 
     const batches: Comment[][] = [];

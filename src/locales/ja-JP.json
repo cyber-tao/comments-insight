@@ -134,11 +134,7 @@
     "settingsConflict": "別のページで設定が変更されました。未保存の編集内容は保持されています。ページを再読み込みしてから保存してください。",
     "importedSuccess": "設定をインポートして適用しました。",
     "domAnalysisConfig": "DOM分析設定",
-    "domAnalysisHint": "コメントセレクターを見つける際にAIがページ構造を分析するための深度パラメータを設定します（高度なオプション）",
-    "initialDepth": "初期深度",
-    "initialDepthHint": "DOMツリー分析の初期深度（シンプルなページには低い値、複雑なネスト構造には高い値を使用）",
-    "expandDepth": "展開深度",
-    "expandDepthHint": "特定のノードを探索する際の深度（通常は2で十分）",
+    "domAnalysisHint": "ルール生成時に読み取るページ構造の深さを制限します。",
     "maxDepth": "最大深度",
     "maxDepthHint": "完全なDOM構造分析の最大深度（非常に複雑なページには高い値を使用）",
     "recommended": "推奨",
@@ -175,11 +171,11 @@
     "configureAllFields": "すべての必須フィールドを設定してください",
     "crawlingConfigs": {
       "title": "クロール設定",
-      "subtitle": "異なるサイトの抽出ルールを管理します。これらの設定はAIの自動検出結果を上書きします。",
+      "subtitle": "サイトごとの抽出ルールを管理します。サブドメインには最も具体的なルールが適用されます。",
       "newConfig": "新規",
       "importConfig": "インポート",
       "exportConfig": "エクスポート",
-      "noConfigs": "設定がありません。新しいサイトにアクセスすると、拡張機能が自動的に設定を生成します。",
+      "noConfigs": "ルールがありません。追加またはインポートするか、対象ページで拡張機能を開いて設定を生成してください。",
       "updated": "更新日時",
       "exportSelectAtLeastOne": "少なくとも1件選択してください。",
       "importTitle": "クロール設定をインポート",
@@ -233,8 +229,8 @@
       "saveChanges": "変更を保存",
       "invalidDraft": "設定が無効です。必須セレクターを入力してから保存してください。下書きは保持されています。",
       "cancel": "キャンセル",
-      "domain": "ドメイン / URLパターン",
-      "domainHint": "例: youtube.com または https://example.com/blog/*",
+      "domain": "ドメイン",
+      "domainHint": "example.com",
       "commentSection": "コメントセクション設定",
       "containerSelector": "コンテナセレクター (すべてのコメントを含む要素)",
       "itemSelector": "アイテムセレクター (個々のコメント要素)",
@@ -267,13 +263,19 @@
       "matched": "一致",
       "notMatched": "一致なし",
       "selectorExample": ".class または #id",
-      "selector": "セレクター",
       "selectorType": "セレクターの種類",
       "optionalAttribute": "属性（任意）",
-      "selectForExport": "{{domain}} をエクスポート対象に選択"
+      "selectForExport": "{{domain}} をエクスポート対象に選択",
+      "intervalHours": "{{hours}} 時間",
+      "duplicateDomain": "このドメインの既存ルールを編集してください。",
+      "ruleConflict": "別のページでルールが更新されました。下書きを最新のルールと比較してから保存してください。",
+      "invalidMerge": "返信コンテナと返信項目の両方を選ぶか、返信ルールをまとめて削除してください。",
+      "compareLatest": "最新のルールと比較"
     },
     "placeholder_language_name": "選択したレポート言語の名前です。",
-    "placeholder_top_comments_data": "取得したコメントのうち、上位のコメントのサンプルです。"
+    "placeholder_top_comments_data": "取得したコメントのうち、上位のコメントのサンプルです。",
+    "numberRange": "{{min}}～{{max}} の整数を入力してください。",
+    "retrySave": "保存を再試行"
   },
   "history": {
     "title": "履歴",
@@ -414,7 +416,9 @@
     "sourcePageChanged": "元のページが変わりました。対象のページで拡張機能を開き直して、もう一度お試しください。",
     "extractionResultTooLarge": "抽出したコメントと返信が結果の上限を超えています。コメント数を減らして、もう一度お試しください。",
     "aiEndpointRedirect": "AI エンドポイントがリダイレクトを返しました。設定に最終的な API URL を入力してください。",
-    "dynamicReportContextExceeded": "分析レポートとプロンプトがモデルのコンテキスト上限を超えています。コンテキストウィンドウを大きくするか、レポートのプロンプトを短くしてください。Markdown レポートは保存されています。"
+    "dynamicReportContextExceeded": "分析レポートとプロンプトがモデルのコンテキスト上限を超えています。コンテキストウィンドウを大きくするか、レポートのプロンプトを短くしてください。Markdown レポートは保存されています。",
+    "crawlingRuleMissing": "このページの抽出ルールを生成または追加してください。",
+    "analysisContextExceeded": "分析がモデルの上限を超えました。プロンプトを短くするか、コンテキスト長を増やしてください。"
   },
   "notification": {
     "extractionCompleted": "\"{{title}}\" の抽出が完了しました{{comments}}",

@@ -1,9 +1,19 @@
+import { z } from 'zod';
+import type { HistorySummary } from '@/types/messages';
 import { HistoryItem } from '@/types';
 import { HISTORY, PAGINATION } from '@/config/constants';
 import { Logger } from '@/utils/logger';
 import { ExtensionError, ErrorCode } from '@/utils/errors';
 import { sanitizeHistoryItem } from '@/utils/storage-validation';
 import Dexie, { type Table } from 'dexie';
+
+const historySummarySchema = z.object({
+  id: z.string().min(1),
+  extractedAt: z.number(),
+  commentsCount: z.number().int().nonnegative(),
+  analyzedAt: z.number().optional(),
+  hasAnalysis: z.boolean(),
+});
 
 type HistoryMetadata = Pick<
   HistoryItem,
@@ -255,16 +265,25 @@ export class HistoryStore {
   }
 
   async getLatestHistoryIdByUrl(url: string): Promise<string | null> {
+    return (await this.getLatestHistorySummaryByUrl(url))?.id ?? null;
+  }
+
+  async getLatestHistorySummaryByUrl(url: string): Promise<HistorySummary | null> {
     try {
       if (!url) return null;
       const item = await db.historyMetadata
         .where('[url+extractedAt]')
         .between([url, Dexie.minKey], [url, Dexie.maxKey])
         .last();
-      return item?.id ?? null;
+      return item ? historySummarySchema.parse(item) : null;
     } catch (error) {
-      const wrappedError = toHistoryReadError('Failed to get history id by url', error, { url });
-      Logger.error('[HistoryStore] Failed to get history id by url', { url, error: wrappedError });
+      const wrappedError = toHistoryReadError('Failed to get history summary by url', error, {
+        url,
+      });
+      Logger.error('[HistoryStore] Failed to get history summary by url', {
+        url,
+        error: wrappedError,
+      });
       throw wrappedError;
     }
   }

@@ -35,6 +35,10 @@ const Options: React.FC = () => {
   const {
     settings,
     saving,
+    editingLocked,
+    saveRules,
+    saveError,
+    retrySave,
     loading,
     loadError,
     hasExternalConflict,
@@ -48,6 +52,7 @@ const Options: React.FC = () => {
   } = useSettings();
   const initialRoute = useMemo(() => getInitialOptionsRoute(), []);
   const [activeTab, setActiveTab] = useState<Tab>(initialRoute.tab);
+  const [visitedRules, setVisitedRules] = useState(initialRoute.tab === 'crawling');
   const [configUpdateState, setConfigUpdateState] = useState<CrawlingConfigUpdateState | null>(
     null,
   );
@@ -79,6 +84,8 @@ const Options: React.FC = () => {
       if (areaName !== 'local' || !changes[STORAGE.CRAWLING_CONFIG_UPDATE_STATE_KEY]) {
         return;
       }
+      // The initial read can resolve after a more recent storage event.
+      cancelled = true;
       setConfigUpdateState(
         sanitizeCrawlingConfigUpdateState(
           changes[STORAGE.CRAWLING_CONFIG_UPDATE_STATE_KEY].newValue,
@@ -172,7 +179,13 @@ const Options: React.FC = () => {
                 type="button"
                 role="tab"
                 aria-selected={activeTab === tab.id}
-                onClick={() => setActiveTab(tab.id)}
+                onClick={() => {
+                  setActiveTab(tab.id);
+                  if (tab.id === 'crawling') setVisitedRules(true);
+                  const url = new URL(window.location.href);
+                  url.searchParams.set('tab', tab.id);
+                  window.history.replaceState(null, '', url.toString());
+                }}
                 className="py-1.5 px-3.5 rounded-md font-medium text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--border-focus)] transition-all inline-flex items-center gap-2"
                 style={{
                   backgroundColor: activeTab === tab.id ? 'var(--bg-card)' : 'transparent',
@@ -219,9 +232,22 @@ const Options: React.FC = () => {
           </div>
         )}
 
+        {saveError && (
+          <div role="alert" className="mb-5 flex items-center justify-between gap-3 theme-card p-4">
+            <span style={{ color: 'var(--accent-danger)' }}>{saveError}</span>
+            <button
+              type="button"
+              className="theme-button-secondary"
+              disabled={saving}
+              onClick={retrySave}
+            >
+              {t('options.retrySave')}
+            </button>
+          </div>
+        )}
         <main className="animate-fade-in">
           {activeTab === 'extension' && (
-            <div className="space-y-6">
+            <fieldset disabled={editingLocked} className="space-y-6">
               <section className="theme-card p-6">
                 <div className="flex flex-wrap items-center justify-between gap-4">
                   <h2
@@ -231,14 +257,14 @@ const Options: React.FC = () => {
                     {t('options.extensionSettings')}
                   </h2>
                   <div className="flex gap-2.5">
-                    <label className="theme-button-secondary px-3.5 py-2 text-xs inline-flex items-center gap-1.5 cursor-pointer">
+                    <label className="theme-button-secondary px-3.5 py-2 text-xs inline-flex items-center gap-1.5 cursor-pointer focus-within:ring-2 focus-within:ring-[var(--border-focus)]">
                       <DownloadIcon size={14} />
                       <span>{t('common.import')}</span>
                       <input
                         type="file"
                         accept=".json"
                         onChange={handleImport}
-                        className="hidden"
+                        className="sr-only"
                       />
                     </label>
                     <button
@@ -263,20 +289,23 @@ const Options: React.FC = () => {
                 toast={toast}
               />
               <AdvancedSettings settings={settings} onSettingsChange={handleSettingsChange} />
-            </div>
+            </fieldset>
           )}
 
-          {activeTab === 'crawling' && (
-            <ConfigSettings
-              settings={settings}
-              onSettingsChange={handleSettingsChange}
-              showToast={toast.showToast}
-              confirm={confirm}
-              initialDomain={initialRoute.domain}
-              initialAction={initialRoute.action}
-              updateState={configUpdateState}
-              onUpdateStateChange={setConfigUpdateState}
-            />
+          {visitedRules && (
+            <div hidden={activeTab !== 'crawling'}>
+              <ConfigSettings
+                settings={settings}
+                onSettingsChange={handleSettingsChange}
+                onSaveRules={saveRules}
+                showToast={toast.showToast}
+                confirm={confirm}
+                initialDomain={initialRoute.domain}
+                initialAction={initialRoute.action}
+                updateState={configUpdateState}
+                onUpdateStateChange={setConfigUpdateState}
+              />
+            </div>
           )}
         </main>
 

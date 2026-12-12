@@ -134,11 +134,7 @@
     "settingsConflict": "As definições foram alteradas noutra página. As suas edições não guardadas foram mantidas. Recarregue a página antes de guardar novamente.",
     "importedSuccess": "Definições importadas e aplicadas.",
     "domAnalysisConfig": "Configuração de Análise DOM",
-    "domAnalysisHint": "Configure os parâmetros de profundidade para a IA analisar a estrutura da página (opções avançadas)",
-    "initialDepth": "Profundidade Inicial",
-    "initialDepthHint": "Profundidade inicial para analisar a árvore DOM",
-    "expandDepth": "Profundidade de Expansão",
-    "expandDepthHint": "Profundidade ao explorar nós específicos",
+    "domAnalysisHint": "Limite a profundidade da estrutura da página usada para gerar regras.",
     "maxDepth": "Profundidade Máxima",
     "maxDepthHint": "Profundidade máxima para análise completa da estrutura DOM (recomendado 20+ para páginas complexas)",
     "recommended": "Recomendado",
@@ -175,7 +171,7 @@
     "configureAllFields": "Por favor, configure todos os campos obrigatórios",
     "crawlingConfigs": {
       "title": "Regras de extração",
-      "subtitle": "Gerir regras de extração para diferentes sites. Estas substituem a deteção automática da IA.",
+      "subtitle": "Gira as regras dos sites. Os subdomínios usam a regra mais específica.",
       "newConfig": "Nova",
       "importConfig": "Importar",
       "exportConfig": "Exportar",
@@ -190,7 +186,7 @@
       "syncSuccessWithCount": "Sincronização concluída. Regras adicionadas: {{added}}. Atualizadas: {{updated}}.",
       "conflictFieldCount": "{{count}} campo",
       "conflictFieldsCount": "{{count}} campos",
-      "noConfigs": "Não foram encontradas regras de extração. A extensão pode gerar regras quando utiliza a extração num site.",
+      "noConfigs": "Sem regras. Adicione ou importe uma regra ou gere uma configuração na extensão na página pretendida.",
       "updated": "Atualizado",
       "exportSelectAtLeastOne": "Selecione pelo menos uma configuração para exportar.",
       "importTitle": "Importar configurações de extração",
@@ -244,8 +240,8 @@
       "saveChanges": "Guardar Alterações",
       "invalidDraft": "A configuração é inválida. Complete os seletores obrigatórios antes de guardar; o seu rascunho foi mantido.",
       "cancel": "Cancelar",
-      "domain": "Domínio / Padrão de URL",
-      "domainHint": "ex. youtube.com ou https://example.com/blog/*",
+      "domain": "Domínio",
+      "domainHint": "example.com",
       "commentSection": "Secção de Comentários",
       "containerSelector": "Seletor do contentor de todos os comentários",
       "itemSelector": "Seletor de Elemento (Elemento individual de comentário)",
@@ -267,13 +263,19 @@
       "matched": "Com correspondência",
       "notMatched": "Sem correspondência",
       "selectorExample": ".class ou #id",
-      "selector": "Seletor",
       "selectorType": "Tipo de seletor",
       "optionalAttribute": "Atributo (opcional)",
-      "selectForExport": "Selecionar {{domain}} para exportação"
+      "selectForExport": "Selecionar {{domain}} para exportação",
+      "intervalHours": "{{hours}} h",
+      "duplicateDomain": "Já existe uma regra para este domínio. Edite a regra existente.",
+      "ruleConflict": "As regras mudaram noutra página. Compare o rascunho com as regras atuais antes de guardar.",
+      "invalidMerge": "Selecione o contentor e o item de resposta ou remova todas as regras de resposta.",
+      "compareLatest": "Comparar com as regras atuais"
     },
     "placeholder_language_name": "Nome do idioma selecionado para o relatório.",
-    "placeholder_top_comments_data": "Amostra dos comentários mais populares entre os extraídos."
+    "placeholder_top_comments_data": "Amostra dos comentários mais populares entre os extraídos.",
+    "numberRange": "Introduza um número inteiro entre {{min}} e {{max}}.",
+    "retrySave": "Tentar guardar de novo"
   },
   "history": {
     "title": "Histórico",
@@ -414,7 +416,9 @@
     "sourcePageChanged": "A página de origem mudou. Reabra a extensão na página pretendida e tente novamente.",
     "extractionResultTooLarge": "Os comentários e as respostas extraídos excedem o limite do resultado. Reduza o número de comentários e tente novamente.",
     "aiEndpointRedirect": "O endpoint de IA devolveu um redirecionamento. Introduza o URL final da API nas Definições.",
-    "dynamicReportContextExceeded": "O relatório de análise e o prompt excedem o limite de contexto do modelo. Use uma janela de contexto maior ou encurte o prompt do relatório. O relatório Markdown permanece guardado."
+    "dynamicReportContextExceeded": "O relatório de análise e o prompt excedem o limite de contexto do modelo. Use uma janela de contexto maior ou encurte o prompt do relatório. O relatório Markdown permanece guardado.",
+    "crawlingRuleMissing": "Gere ou adicione primeiro uma regra de extração para esta página.",
+    "analysisContextExceeded": "A análise excede o limite do modelo. Reduza as instruções ou aumente o contexto."
   },
   "notification": {
     "extractionCompleted": "Extração concluída para \"{{title}}\"{{comments}}",

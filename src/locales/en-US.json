@@ -134,11 +134,7 @@
     "settingsConflict": "Settings changed in another page. Your unsaved edits were kept. Reload the page before saving again.",
     "importedSuccess": "Settings imported and applied.",
     "domAnalysisConfig": "DOM Analysis Configuration",
-    "domAnalysisHint": "Configure depth parameters for AI to analyze page structure (advanced options)",
-    "initialDepth": "Initial Depth",
-    "initialDepthHint": "Initial depth for analyzing DOM tree",
-    "expandDepth": "Expand Depth",
-    "expandDepthHint": "Depth when exploring specific nodes",
+    "domAnalysisHint": "Limit the depth of the page structure used to generate rules.",
     "maxDepth": "Max Depth",
     "maxDepthHint": "Maximum depth for full DOM structure analysis (recommend 20+ for complex pages)",
     "recommended": "Recommended",
@@ -175,7 +171,7 @@
     "configureAllFields": "Please configure all required fields",
     "crawlingConfigs": {
       "title": "Crawling Configurations",
-      "subtitle": "Manage extraction rules for different sites. These overrides AI auto-detection.",
+      "subtitle": "Manage site rules. Subdomains use the most specific matching rule.",
       "newConfig": "New",
       "importConfig": "Import",
       "exportConfig": "Export",
@@ -190,7 +186,7 @@
       "syncSuccessWithCount": "Synced successfully! Added {{added}}, updated {{updated}} configs.",
       "conflictFieldCount": "{{count}} field",
       "conflictFieldsCount": "{{count}} fields",
-      "noConfigs": "No configurations found. The extension will generate them automatically as you visit sites.",
+      "noConfigs": "No rules yet. Add or import a rule, or open the extension on the target page and select Generate Config.",
       "updated": "Updated",
       "exportSelectAtLeastOne": "Select at least one config to export.",
       "importTitle": "Import Crawling Configs",
@@ -244,8 +240,8 @@
       "saveChanges": "Save Changes",
       "invalidDraft": "The configuration is invalid. Complete the required selectors before saving; your draft has been kept.",
       "cancel": "Cancel",
-      "domain": "Domain / URL Pattern",
-      "domainHint": "e.g. youtube.com or https://example.com/blog/*",
+      "domain": "Domain",
+      "domainHint": "example.com",
       "commentSection": "Comment Section",
       "containerSelector": "Container Selector (Wrapper for all comments)",
       "itemSelector": "Item Selector (Individual comment element)",
@@ -267,13 +263,19 @@
       "matched": "Matched",
       "notMatched": "No match",
       "selectorExample": ".class or #id",
-      "selector": "Selector",
       "selectorType": "Selector type",
       "optionalAttribute": "Attribute (optional)",
-      "selectForExport": "Select {{domain}} for export"
+      "selectForExport": "Select {{domain}} for export",
+      "intervalHours": "{{hours}} h",
+      "duplicateDomain": "This domain already has a rule. Edit the existing rule instead.",
+      "ruleConflict": "Rules changed on another page. Your draft is still here. Compare it with the latest rules before saving.",
+      "invalidMerge": "Select both the reply container and reply item, or remove the reply rules together.",
+      "compareLatest": "Compare with latest rules"
     },
     "placeholder_language_name": "Name of the selected report language.",
-    "placeholder_top_comments_data": "Sample of top comments from the extracted discussion."
+    "placeholder_top_comments_data": "Sample of top comments from the extracted discussion.",
+    "numberRange": "Enter an integer from {{min}} to {{max}}.",
+    "retrySave": "Retry save"
   },
   "history": {
     "title": "History",
@@ -414,7 +416,9 @@
     "sourcePageChanged": "The source page changed. Reopen the extension on the intended page and try again.",
     "extractionResultTooLarge": "The extracted comments and replies exceed the result limit. Reduce the number of comments and try again.",
     "aiEndpointRedirect": "The AI endpoint returned a redirect. Enter the final API URL in Settings.",
-    "dynamicReportContextExceeded": "The analysis report and prompt exceed the model context limit. Use a larger context window or shorten the report prompt. The Markdown report remains saved."
+    "dynamicReportContextExceeded": "The analysis report and prompt exceed the model context limit. Use a larger context window or shorten the report prompt. The Markdown report remains saved.",
+    "crawlingRuleMissing": "No extraction rule is available for this page. Generate or add one first.",
+    "analysisContextExceeded": "The analysis exceeds the model context limit. Shorten the prompt or increase the context window."
   },
   "notification": {
     "extractionCompleted": "Extraction completed for \"{{title}}\"{{comments}}",

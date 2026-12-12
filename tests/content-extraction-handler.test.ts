@@ -28,10 +28,14 @@ vi.mock('../src/content/handlers/dom', () => ({
   getPostInfo: vi.fn().mockResolvedValue({ url: 'https://example.com', title: 'Example' }),
 }));
 
-vi.mock('../src/content/strategies/AIStrategy', () => ({
-  AIStrategy: class {
+vi.mock('../src/content/strategies/AIConfigGenerator', () => ({
+  AIConfigGenerator: class {
     generateConfig = generateConfigMock;
-    cleanup = cleanupMock;
+  },
+}));
+vi.mock('../src/content/ContentAIService', () => ({
+  ContentAIService: class {
+    disconnect = cleanupMock;
   },
 }));
 
@@ -70,7 +74,7 @@ function setExtractor(
 ) {
   (getTools as ReturnType<typeof vi.fn>).mockReturnValue({
     commentExtractor: {
-      extractWithAI: vi.fn(
+      extractWithRule: vi.fn(
         (
           _max: number,
           _platform: string,
@@ -211,6 +215,18 @@ describe('content extraction handler', () => {
         error: 'Extraction superseded by a newer task',
       }),
     });
+  });
+
+  it('submits a generated rule only through the task completion and disconnects after acknowledgement', async () => {
+    const config = { domain: window.location.hostname, id: 'generated' };
+    generateConfigMock.mockResolvedValueOnce(config);
+    await handleStartConfigGeneration({ taskId: 'config-save' }, vi.fn());
+    expect(sendMessageMock).toHaveBeenCalledExactlyOnceWith({
+      type: MESSAGES.CONFIG_GENERATION_COMPLETED,
+      payload: { taskId: 'config-save', success: true, config },
+    });
+    expect(cleanupMock).toHaveBeenCalledOnce();
+    expect(getTools).not.toHaveBeenCalled();
   });
 
   it('reports config generation failure when no valid config is produced', async () => {

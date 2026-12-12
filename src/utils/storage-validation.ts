@@ -176,6 +176,7 @@ const taskSchema = z.object({
   message: z.string().optional(),
   interruptedByRestart: z.boolean().optional(),
   cancelledByUser: z.boolean().optional(),
+  dynamicReportFailed: z.boolean().optional(),
   detailedProgress: taskProgressSchema.optional(),
 });
 const historyItemSchema = z.object({
@@ -473,6 +474,12 @@ export function sanitizeStoredSettings(value: unknown): Partial<Settings> {
   const validation = crawlingValidationSchema.safeParse(raw.crawlingConfigValidationByDomain);
   if (validation.success) {
     sanitized.crawlingConfigValidationByDomain = validation.data;
+  }
+  const fingerprints = z
+    .record(nonEmptyStringSchema, nonEmptyStringSchema)
+    .safeParse(raw.crawlingConfigValidationFingerprints);
+  if (fingerprints.success) {
+    sanitized.crawlingConfigValidationFingerprints = fingerprints.data;
   }
 
   return sanitized;

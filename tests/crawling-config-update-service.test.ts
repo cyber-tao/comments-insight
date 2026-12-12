@@ -247,7 +247,51 @@ describe('CrawlingConfigUpdateService', () => {
     expect(failedState.lastSucceededAt).toBe(cleanState.lastSucceededAt);
   });
 
-  it('prevents flicker-back when dismissing remaining diff before debounced local save finishes', async () => {
+  it('uses current local rules after an outstanding remote fetch', async () => {
+    const remote = [makeConfig('youtube.com', '.updated')];
+    let respond!: (response: Response) => void;
+    vi.mocked(fetch).mockReturnValueOnce(
+      new Promise((resolve) => {
+        respond = resolve;
+      }),
+    );
+    const pending = service.checkForUpdates({ trigger: 'scheduled' });
+    await vi.waitFor(() => expect(fetch).toHaveBeenCalledOnce());
+    currentSettings.crawlingConfigs = remote;
+    respond(new Response(JSON.stringify(remote)));
+    const state = await pending;
+    expect(state.hasUpdate).toBe(false);
+    expect(state.summary.totalChanges).toBe(0);
+    expect(mockNotificationService.showCrawlingConfigUpdateAvailable).not.toHaveBeenCalled();
+    expect(mockSetBadgeText).toHaveBeenLastCalledWith({ text: '' });
+  });
+
+  it('preserves a dismissal made during a check and rejects a stale dismissal for a newer version', async () => {
+    const response = (selector: string) =>
+      new Response(JSON.stringify([makeConfig('youtube.com', selector)]));
+    vi.mocked(fetch).mockResolvedValueOnce(response('.v1'));
+    const old = await service.checkForUpdates();
+    let respond!: (response: Response) => void;
+    vi.mocked(fetch).mockReturnValueOnce(
+      new Promise((resolve) => {
+        respond = resolve;
+      }),
+    );
+    const pending = service.checkForUpdates();
+    await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
+    await service.dismissCurrentUpdate({ expectedRemoteFingerprint: old.remoteFingerprint });
+    respond(response('.v1'));
+    expect((await pending).hasUpdate).toBe(false);
+    vi.mocked(fetch).mockResolvedValueOnce(response('.v2'));
+    const next = await service.checkForUpdates({ trigger: 'scheduled' });
+    expect(next.hasUpdate).toBe(true);
+    expect(
+      await service.dismissCurrentUpdate({ expectedRemoteFingerprint: old.remoteFingerprint }),
+    ).toEqual(next);
+    expect((await service.getUpdateState()).hasUpdate).toBe(true);
+  });
+
+  it('reconciles a partial save and surfaces ignored differences on a manual recheck', async () => {
     const remote = [makeConfig('youtube.com', '.new-yt'), makeConfig('bilibili.com')];
     vi.mocked(fetch).mockResolvedValueOnce({
       ok: true,
@@ -259,15 +303,15 @@ describe('CrawlingConfigUpdateService', () => {
     const found = await service.checkForUpdates({ trigger: 'manual' });
     expect(found.hasUpdate).toBe(true);
 
-    // User applies bilibili.com only and clicks Apply: dismiss happens before debounced SAVE_SETTINGS
+    // The settings save has committed one new rule, but the user kept the existing YouTube rule.
+    currentSettings = makeSettings({
+      crawlingConfigs: [makeConfig('youtube.com'), makeConfig('bilibili.com')],
+    });
     const dismissed = await service.dismissCurrentUpdate({ dismissRemaining: true });
     expect(dismissed.hasUpdate).toBe(false);
     expect(mockSetBadgeText).toHaveBeenLastCalledWith({ text: '' });
 
-    // 500ms later, SettingsStore persists partial merge (youtube.com still kept on local rule)
-    currentSettings = makeSettings({
-      crawlingConfigs: [makeConfig('youtube.com'), makeConfig('bilibili.com')],
-    });
+    expect(dismissed.summary.updatedDomains).toEqual(['youtube.com']);
     const reconciled = await service.reconcileWithLocalConfigs();
     expect(reconciled.hasUpdate).toBe(false);
     expect(reconciled.summary.updatedDomains).toEqual(['youtube.com']);

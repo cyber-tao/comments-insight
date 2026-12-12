@@ -134,11 +134,7 @@
     "settingsConflict": "设置已在其他页面更新，当前未保存的修改已保留。请重新加载页面后再保存。",
     "importedSuccess": "设置已导入并生效。",
     "domAnalysisConfig": "DOM 分析配置",
-    "domAnalysisHint": "配置 AI 分析网页结构时的深度参数（高级选项）",
-    "initialDepth": "初始深度",
-    "initialDepthHint": "初始分析 DOM 树的深度（简单页面用较低值，复杂嵌套结构用较高值）",
-    "expandDepth": "展开深度",
-    "expandDepthHint": "探索特定节点时的展开深度",
+    "domAnalysisHint": "控制 AI 生成规则时读取的页面结构深度。",
     "maxDepth": "最大深度",
     "maxDepthHint": "分析的最大深度（针对复杂嵌套页面，建议 20 以上）",
     "recommended": "推荐",
@@ -175,7 +171,7 @@
     "configureAllFields": "请配置所有必填字段",
     "crawlingConfigs": {
       "title": "爬取配置",
-      "subtitle": "管理不同站点的提取规则。这些配置将覆盖 AI 自动检测的结果。",
+      "subtitle": "管理各网站的评论提取规则。子域名优先使用匹配最具体的规则。",
       "newConfig": "新建",
       "importConfig": "导入",
       "exportConfig": "导出",
@@ -190,7 +186,7 @@
       "syncSuccessWithCount": "同步成功！新增 {{added}} 项，更新 {{updated}} 项。",
       "conflictFieldCount": "{{count}} 个字段",
       "conflictFieldsCount": "{{count}} 个字段",
-      "noConfigs": "暂无配置。当您访问新站点时，扩展将自动生成配置。",
+      "noConfigs": "暂无规则。请手动添加、导入，或在目标网页打开扩展并点击“生成配置”。",
       "updated": "更新于",
       "exportSelectAtLeastOne": "请至少选择一项配置导出。",
       "importTitle": "导入爬取配置",
@@ -244,8 +240,8 @@
       "saveChanges": "保存更改",
       "invalidDraft": "配置无效，请补全必填选择器后再保存；当前草稿已保留。",
       "cancel": "取消",
-      "domain": "域名 / URL 模式",
-      "domainHint": "例如: youtube.com 或 https://example.com/blog/*",
+      "domain": "域名",
+      "domainHint": "example.com",
       "commentSection": "评论区设置",
       "containerSelector": "容器选择器 (包含所有评论的包裹元素)",
       "itemSelector": "单项选择器 (单个评论元素)",
@@ -267,13 +263,19 @@
       "matched": "已匹配",
       "notMatched": "未匹配",
       "selectorExample": ".class 或 #id",
-      "selector": "选择器",
       "selectorType": "选择器类型",
       "optionalAttribute": "属性（可选）",
-      "selectForExport": "选择 {{domain}} 以导出"
+      "selectForExport": "选择 {{domain}} 以导出",
+      "intervalHours": "{{hours}} 小时",
+      "duplicateDomain": "此域名已有规则，请编辑已有规则。",
+      "ruleConflict": "其他页面已更新规则。草稿已保留，请与最新规则比较后再保存。",
+      "invalidMerge": "请同时选择回复容器和回复项，或一起移除回复规则。",
+      "compareLatest": "与最新规则比较"
     },
     "placeholder_language_name": "所选报告语言的名称。",
-    "placeholder_top_comments_data": "采集结果中的部分热门评论。"
+    "placeholder_top_comments_data": "采集结果中的部分热门评论。",
+    "numberRange": "请输入 {{min}} 到 {{max}} 之间的整数。",
+    "retrySave": "重试保存"
   },
   "history": {
     "title": "历史记录",
@@ -414,7 +416,9 @@
     "sourcePageChanged": "来源页面已变化。请在目标页面重新打开扩展并重试。",
     "extractionResultTooLarge": "提取的评论和回复超出结果上限。请减少评论数量后重试。",
     "aiEndpointRedirect": "AI 端点返回了重定向。请在设置中填写最终的 API 网址。",
-    "dynamicReportContextExceeded": "分析报告和提示词超出模型上下文限制。请使用更大的上下文窗口或缩短报告提示词。Markdown 报告已保留。"
+    "dynamicReportContextExceeded": "分析报告和提示词超出模型上下文限制。请使用更大的上下文窗口或缩短报告提示词。Markdown 报告已保留。",
+    "crawlingRuleMissing": "未找到此页面的提取规则，请先生成或添加规则。",
+    "analysisContextExceeded": "分析内容超过模型上下文限制，请缩短提示词或增大上下文窗口。"
   },
   "notification": {
     "extractionCompleted": "\"{{title}}\" 提取完成{{comments}}",

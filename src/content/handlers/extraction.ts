@@ -83,7 +83,7 @@ export async function handleStartExtraction(
 
   try {
     const { commentExtractor } = getTools();
-    const comments = await commentExtractor.extractWithAI(
+    const comments = await commentExtractor.extractWithRule(
       maxComments,
       getCurrentHostname(),
       (

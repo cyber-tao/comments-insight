@@ -1,12 +1,9 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import {
-  handleStartAnalysis,
-  handleAIAnalyzeStructure,
-  handleAIExtractContent,
-} from '@/background/handlers/analysis';
+import { handleStartAnalysis, handleAIAnalyzeStructure } from '@/background/handlers/analysis';
 import { HandlerContext } from '@/background/handlers/types';
 import { ExtensionError, ErrorCode } from '@/utils/errors';
-import { ANALYSIS_FORMAT, TIMEOUT } from '@/config/constants';
+import { mockComment } from '../fixtures';
+import { TIMEOUT } from '@/config/constants';
 import type { HistoryItem, Task } from '@/types';
 
 vi.mock('@/utils/logger', () => ({
@@ -56,7 +53,7 @@ function createMockContext(overrides: Partial<HandlerContext> = {}): HandlerCont
     aiService: {
       callAI: vi.fn().mockResolvedValue({
         content:
-          '{"selectors": {"container": ".comments"}, "structure": {"hasReplies": false}, "confidence": 0.9}',
+          '{"selectors": {"commentContainer": ".comments"}, "structure": {"hasReplies": false}, "confidence": 0.9}',
         tokensUsed: 10,
       }),
     },
@@ -81,6 +78,29 @@ describe('analysis handlers', () => {
       await expect(handleStartAnalysis(message, context)).rejects.toMatchObject({
         code: ErrorCode.VALIDATION_ERROR,
       });
+    });
+
+    it('uses the saved comments for a history reference and rejects empty records', async () => {
+      const saved = [mockComment({ content: 'stored' })];
+      const history = {
+        id: 'stored-id',
+        url: 'https://example.com',
+        comments: saved,
+      } as HistoryItem;
+      vi.mocked(context.historyStore.getHistoryItem).mockResolvedValue(history);
+      await handleStartAnalysis(
+        { type: 'START_ANALYSIS', payload: { historyId: history.id } },
+        context,
+      );
+      const executor = vi.mocked(context.taskManager.setExecutor).mock.calls[0][1];
+      const task = { id: 'job', url: history.url } as Task;
+      await executor(task, new AbortController().signal);
+      expect(vi.mocked(context.commentAnalyzer.analyzeComments).mock.calls[0][0]).toBe(saved);
+      history.comments = [];
+      await expect(executor(task, new AbortController().signal)).rejects.toMatchObject({
+        code: ErrorCode.VALIDATION_ERROR,
+      });
+      expect(context.commentAnalyzer.analyzeComments).toHaveBeenCalledOnce();
     });
 
     it('should create task and return taskId', async () => {
@@ -215,7 +235,7 @@ describe('analysis handlers', () => {
           platform: 'example.com',
           extractedAt: 1000,
           commentsCount: 0,
-          comments: [],
+          comments: [mockComment()],
         };
         const task: Task = {
           id: 'task_analysis_123',
@@ -236,7 +256,10 @@ describe('analysis handlers', () => {
         await handleStartAnalysis(
           {
             type: 'START_ANALYSIS',
-            payload: { comments: [], historyId: operation === 'update' ? history.id : undefined },
+            payload: {
+              comments: [mockComment()],
+              historyId: operation === 'update' ? history.id : undefined,
+            },
           },
           context,
         );
@@ -280,7 +303,10 @@ describe('analysis handlers', () => {
                 startGenerating();
               }),
           );
-          await handleStartAnalysis({ type: 'START_ANALYSIS', payload: { comments: [] } }, context);
+          await handleStartAnalysis(
+            { type: 'START_ANALYSIS', payload: { comments: [mockComment()] } },
+            context,
+          );
           const executor = vi.mocked(context.taskManager.setExecutor).mock.calls[0][1];
           const running = executor(
             {
@@ -328,7 +354,7 @@ describe('analysis handlers', () => {
         platform: 'example.com',
         extractedAt: 1000,
         commentsCount: 0,
-        comments: [],
+        comments: [mockComment()],
         analysis: { markdown: '# Original', generatedAt: 1000, tokensUsed: 3 },
         analyzedAt: 1000,
       };
@@ -354,7 +380,7 @@ describe('analysis handlers', () => {
         },
       } as unknown as Partial<HandlerContext>);
       await handleStartAnalysis(
-        { type: 'START_ANALYSIS', payload: { comments: [], historyId: original.id } },
+        { type: 'START_ANALYSIS', payload: { comments: [mockComment()], historyId: original.id } },
         localContext,
       );
       const executor = vi.mocked(localContext.taskManager.setExecutor).mock.calls[0][1];
@@ -394,7 +420,7 @@ describe('analysis handlers', () => {
           platform: 'example.com',
           extractedAt: 1000,
           commentsCount: 0,
-          comments: [],
+          comments: [mockComment()],
         };
         const localContext = createMockContext();
         vi.mocked(localContext.historyStore.getHistoryItem).mockResolvedValue(history);
@@ -411,7 +437,10 @@ describe('analysis handlers', () => {
         await handleStartAnalysis(
           {
             type: 'START_ANALYSIS',
-            payload: { comments: [], historyId: operation === 'update' ? history.id : undefined },
+            payload: {
+              comments: [mockComment()],
+              historyId: operation === 'update' ? history.id : undefined,
+            },
           },
           localContext,
         );
@@ -444,7 +473,7 @@ describe('analysis handlers', () => {
       await handleStartAnalysis(
         {
           type: 'START_ANALYSIS',
-          payload: { comments: [], metadata: { url: 'https://example.com/budget' } },
+          payload: { comments: [mockComment()], metadata: { url: 'https://example.com/budget' } },
         },
         context,
       );
@@ -465,6 +494,7 @@ describe('analysis handlers', () => {
         ),
       ).resolves.toMatchObject({
         tokensUsed: 50,
+        dynamicReportFailed: true,
         historyId: expect.any(String),
         historyTab: 'analysis',
       });
@@ -532,7 +562,7 @@ describe('analysis handlers', () => {
         platform: 'example.com',
         extractedAt: 1000,
         commentsCount: 1,
-        comments: [],
+        comments: [mockComment()],
       };
       const analysisResult = {
         markdown: '# Updated analysis',
@@ -617,66 +647,15 @@ describe('analysis handlers', () => {
         type: 'AI_ANALYZE_STRUCTURE' as const,
         payload: {
           prompt: 'Analyze this structure',
+          taskId: 'config-1',
         },
       };
 
       const result = await handleAIAnalyzeStructure(message, context);
 
       expect(result).toBeDefined();
-      expect(result.data?.selectors).toEqual({ container: '.comments' });
+      expect(result.data?.selectors).toEqual({ commentContainer: '.comments' });
       expect(result.data?.confidence).toBe(0.9);
-    });
-  });
-
-  describe('handleAIExtractContent', () => {
-    it('fills in missing timestamp/likes/replies on LLM-extracted comments', async () => {
-      const message = {
-        type: 'AI_EXTRACT_CONTENT' as const,
-        payload: {
-          chunks: ['<div>chunk</div>'],
-        },
-      };
-      const requestSignal = new AbortController().signal;
-      const callAI = vi.fn().mockResolvedValue({
-        content: JSON.stringify([
-          { username: 'user1', content: 'hello' },
-          { username: 'user2', content: 'hi', timestamp: '2h ago' },
-        ]),
-        tokensUsed: 10,
-      });
-      const localContext = createMockContext({
-        aiService: { callAI },
-        requestSignal,
-      } as unknown as Partial<HandlerContext>);
-
-      const result = await handleAIExtractContent(message, localContext);
-
-      expect(result.comments).toHaveLength(2);
-      expect(callAI).toHaveBeenCalledWith(expect.objectContaining({ signal: requestSignal }));
-      for (const comment of result.comments) {
-        expect(comment.id).toBeTruthy();
-        expect(comment.timestamp).toBeDefined();
-        expect(comment.likes).toBe(0);
-        expect(comment.replies).toEqual([]);
-      }
-      expect(result.comments[0].timestamp).toBe(ANALYSIS_FORMAT.UNKNOWN_TIMESTAMP);
-      expect(result.comments[1].timestamp).toBe('2h ago');
-    });
-
-    it('returns an error instead of an empty success when a chunk request fails', async () => {
-      const message = {
-        type: 'AI_EXTRACT_CONTENT' as const,
-        payload: { chunks: ['<div>chunk</div>'] },
-      };
-      const localContext = createMockContext({
-        aiService: {
-          callAI: vi.fn().mockRejectedValue(new Error('provider failed')),
-        },
-      } as unknown as Partial<HandlerContext>);
-
-      const result = await handleAIExtractContent(message, localContext);
-
-      expect(result).toEqual({ comments: [], error: 'provider failed' });
     });
   });
 

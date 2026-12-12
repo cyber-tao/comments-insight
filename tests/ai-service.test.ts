@@ -1018,29 +1018,11 @@ describe('AIService', () => {
       expect(callSpy.mock.calls.length).toBeGreaterThan(1);
     });
 
-    it('should handle empty comments array', async () => {
-      const mockResponse = {
-        ok: true,
-        json: vi.fn().mockResolvedValue({
-          choices: [
-            {
-              message: { content: 'No comments to analyze' },
-              finish_reason: 'stop',
-            },
-          ],
-          usage: { total_tokens: 50 },
-        }),
-      };
-      mockFetch.mockResolvedValue(mockResponse);
-
-      const config = mockAIConfig();
-
-      const promise = commentAnalyzer.analyzeComments([], config, 'Analyze');
-
-      await vi.runAllTimersAsync();
-      const result = await promise;
-
-      expect(result.markdown).toBe('No comments to analyze');
+    it('rejects empty input without contacting a model', async () => {
+      await expect(
+        commentAnalyzer.analyzeComments([], mockAIConfig(), 'Analyze'),
+      ).rejects.toThrow();
+      expect(mockFetch).not.toHaveBeenCalled();
     });
 
     it('should reject model budgets that leave no safe input context', async () => {

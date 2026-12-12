@@ -39,6 +39,13 @@ import {
   hasPersistedCrawlingConfigChanged,
 } from '@/utils/crawling-config';
 
+// Store only the digest, never a second copy of each default rule.
+async function validationFingerprint(config: CrawlingConfig): Promise<string> {
+  const data = new TextEncoder().encode(crawlingConfigsFingerprint([config]));
+  const bytes = new Uint8Array(await crypto.subtle.digest('SHA-256', data));
+  return Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
+}
+
 export const DEFAULT_SETTINGS: Settings = {
   maxComments: EXTRACTION_DEFAULTS.MAX_COMMENTS,
   maxReplyDepth: EXTRACTION_DEFAULTS.MAX_REPLY_DEPTH,
@@ -118,8 +125,12 @@ export class SettingsStore {
   }
 
   async getSettings(): Promise<Settings> {
+    return this.readSettings(false);
+  }
+
+  private async readSettings(insideWriteLock: boolean): Promise<Settings> {
     try {
-      if (this.settingsCache) {
+      if (!insideWriteLock && this.settingsCache) {
         // Clone so callers can mutate the returned object freely without
         // poisoning the cache.
         return structuredClone(this.settingsCache);
@@ -132,16 +143,18 @@ export class SettingsStore {
 
       if (Object.keys(settings).length === 0) {
         Logger.info('[SettingsStore] No settings found, using defaults');
-        await this.saveMutex.withLock(async () => {
+        if (insideWriteLock) return structuredClone(DEFAULT_SETTINGS);
+        return this.saveMutex.withLock(async () => {
           const latest = await chrome.storage.local.get(STORAGE.SETTINGS_KEY);
           if (Object.keys(sanitizeStoredSettings(latest[STORAGE.SETTINGS_KEY])).length === 0) {
             await this._saveSettings(structuredClone(DEFAULT_SETTINGS));
+            return structuredClone(DEFAULT_SETTINGS);
           }
+          return this.readSettings(true);
         });
-        return structuredClone(DEFAULT_SETTINGS);
       }
 
-      const merged = this.mergeSettingsWithDefaults(settings);
+      const merged = await this.mergeSettingsWithDefaults(settings);
 
       const normalizedModel = this.normalizeAIModel(merged);
       let apiKey = '';
@@ -174,7 +187,7 @@ export class SettingsStore {
     }
   }
 
-  private mergeSettingsWithDefaults(stored: Partial<Settings>): Settings {
+  private async mergeSettingsWithDefaults(stored: Partial<Settings>): Promise<Settings> {
     const merged: Settings = {
       ...DEFAULT_SETTINGS,
       ...stored,
@@ -217,12 +230,35 @@ export class SettingsStore {
         domain: this.normalizeCrawlingDomain(rawDomain),
       });
     }
-    merged.crawlingConfigs = Array.from(configMap.values()).map((config) => ({
-      ...config,
-      ...(stored.crawlingConfigValidationByDomain?.[config.domain]
-        ? { fieldValidation: stored.crawlingConfigValidationByDomain[config.domain] }
-        : {}),
-    }));
+    // Restoring a default can bring back its original ID after a domain rename.
+    // Reserve stored IDs too, so disambiguating a duplicate never steals another row's ID.
+    const reservedIds = new Set(Array.from(configMap.values(), (config) => config.id));
+    const idOwners = new Map(
+      defaultConfigs
+        .filter((rule) => configMap.get(rule.domain)?.id === rule.id)
+        .map((rule) => [rule.id, rule.domain]),
+    );
+    for (const rule of configMap.values()) {
+      const owner = idOwners.get(rule.id);
+      if (owner !== undefined && owner !== rule.domain) {
+        const base = `rule_${rule.domain}`;
+        let candidate = base;
+        let suffix = 1;
+        while (reservedIds.has(candidate)) candidate = `${base}_${suffix++}`;
+        rule.id = candidate;
+        reservedIds.add(candidate);
+      }
+      idOwners.set(rule.id, rule.domain);
+    }
+    merged.crawlingConfigs = await Promise.all(
+      Array.from(configMap.values(), async ({ fieldValidation: _old, ...config }) => {
+        const validation = stored.crawlingConfigValidationByDomain?.[config.domain];
+        const digest = stored.crawlingConfigValidationFingerprints?.[config.domain];
+        return validation && digest && digest === (await validationFingerprint(config))
+          ? { ...config, fieldValidation: validation }
+          : config;
+      }),
+    );
     merged.disabledDefaultConfigDomains = disabledDefaultConfigDomains;
     merged.selectorCache = Array.isArray(stored.selectorCache) ? stored.selectorCache : [];
     merged.maxComments =
@@ -304,6 +340,7 @@ export class SettingsStore {
       if (
         (settings.aiModel?.apiUrl !== undefined ||
           settings.aiModel?.apiKey !== undefined ||
+          settings.aiModel?.model !== undefined ||
           settings.aiModel?.protocol !== undefined ||
           expectedAiProtocol !== undefined) &&
         expectedAiEndpoint === undefined
@@ -328,27 +365,34 @@ export class SettingsStore {
   async updateFieldValidation(
     domain: string,
     validation: Record<string, FieldValidationStatus>,
+    expectedRuleFingerprint: string,
   ): Promise<void> {
     return this.saveMutex.withLock(async () => {
-      const settings = await this.getSettings();
+      const settings = await this.readSettings(true);
       const normalized = this.normalizeCrawlingDomain(domain);
-      if (!settings.crawlingConfigs.some((config) => config.domain === normalized)) return;
-      await this._saveSettings({
-        crawlingConfigValidationByDomain: {
-          ...settings.crawlingConfigValidationByDomain,
-          [normalized]: validation,
-        },
-      });
+      const rule = settings.crawlingConfigs.find((config) => config.domain === normalized);
+      if (!rule || crawlingConfigsFingerprint([rule]) !== expectedRuleFingerprint) return;
+      await this._saveSettings({ crawlingConfigValidationByDomain: { [normalized]: validation } });
     });
   }
 
   async updateCrawlingConfigs(
     updater: (configs: CrawlingConfig[]) => CrawlingConfig[],
+    options: { signal?: AbortSignal; onCommit?: () => void } = {},
   ): Promise<void> {
     return this.saveMutex.withLock(async () => {
-      const settings = await this.getSettings();
+      const { signal } = options;
+      signal?.throwIfAborted();
+      const settings = await this.readSettings(true);
+      signal?.throwIfAborted();
       const updatedConfigs = updater(structuredClone(settings.crawlingConfigs));
-      await this._saveSettings({ crawlingConfigs: updatedConfigs });
+      await this._saveSettings(
+        { crawlingConfigs: updatedConfigs },
+        crawlingConfigsFingerprint(settings.crawlingConfigs),
+        undefined,
+        undefined,
+        options,
+      );
     });
   }
 
@@ -357,6 +401,7 @@ export class SettingsStore {
     expectedCrawlingConfigsFingerprint?: string,
     expectedAiEndpoint?: string,
     expectedAiProtocol?: AIProtocol,
+    { signal, onCommit }: { signal?: AbortSignal; onCommit?: () => void } = {},
   ): Promise<void> {
     try {
       const updatesCrawlingConfigs =
@@ -378,7 +423,7 @@ export class SettingsStore {
       Logger.debug('[SettingsStore] Saving settings');
 
       const result = await chrome.storage.local.get(STORAGE.SETTINGS_KEY);
-      const currentSettings = this.mergeSettingsWithDefaults(
+      const currentSettings = await this.mergeSettingsWithDefaults(
         sanitizeStoredSettings(result[STORAGE.SETTINGS_KEY]),
       );
       if (
@@ -412,8 +457,14 @@ export class SettingsStore {
       }
       const updatedSettings: Settings = { ...currentSettings, ...sanitizedSettings };
       updatedSettings.language = normalizeLanguageSetting(updatedSettings.language);
+      const nextUrl = sanitizedSettings.aiModel?.apiUrl;
+      const endpointChanged =
+        nextUrl !== undefined &&
+        (normalizeAiApiUrl(nextUrl) ?? nextUrl.trim()) !==
+          (normalizeAiApiUrl(currentModel.apiUrl) ?? currentModel.apiUrl.trim());
       updatedSettings.aiModel = {
         ...currentModel,
+        ...(endpointChanged ? { apiKey: '', model: '' } : {}),
         ...(sanitizedSettings.aiModel || {}),
       };
 
@@ -428,6 +479,11 @@ export class SettingsStore {
             this.normalizeCrawlingDomain(config.domain),
           ),
         );
+        if (configuredDomains.size !== updatedSettings.crawlingConfigs.length) {
+          throw new ExtensionError(ErrorCode.VALIDATION_ERROR, 'Duplicate crawling rule domain', {
+            messageKey: 'options.crawlingConfigs.duplicateDomain',
+          });
+        }
         const defaultDomains = new Set(
           DEFAULT_SETTINGS.crawlingConfigs.map((config) =>
             this.normalizeCrawlingDomain(config.domain),
@@ -485,23 +541,42 @@ export class SettingsStore {
         } as AIConfig;
       }
 
-      const validation = { ...updatedSettings.crawlingConfigValidationByDomain };
+      const validation: NonNullable<Settings['crawlingConfigValidationByDomain']> = {};
+      const fingerprints: Record<string, string> = {};
+      const activeRules = new Map(
+        currentSettings.crawlingConfigs.map((rule) => [rule.domain, rule]),
+      );
       for (const config of updatedSettings.crawlingConfigs) {
-        if (config.fieldValidation && !validation[this.normalizeCrawlingDomain(config.domain)]) {
-          validation[this.normalizeCrawlingDomain(config.domain)] = config.fieldValidation;
+        const domain = this.normalizeCrawlingDomain(config.domain);
+        const incoming = sanitizedSettings.crawlingConfigValidationByDomain?.[domain];
+        const previous = activeRules.get(domain);
+        if (incoming) {
+          validation[domain] = incoming;
+          fingerprints[domain] = await validationFingerprint(config);
+        } else if (
+          previous?.fieldValidation &&
+          !hasPersistedCrawlingConfigChanged(previous, config)
+        ) {
+          validation[domain] = previous.fieldValidation;
+          fingerprints[domain] = currentSettings.crawlingConfigValidationFingerprints![domain];
         }
       }
-      await chrome.storage.local.set({
+      const payload = {
         [STORAGE.SETTINGS_KEY]: {
           ...updatedSettings,
           crawlingConfigValidationByDomain: validation,
+          crawlingConfigValidationFingerprints: fingerprints,
           crawlingConfigs: this.getCrawlingConfigOverrides(updatedSettings.crawlingConfigs),
         },
-      });
+      };
+      signal?.throwIfAborted();
+      onCommit?.();
+      await chrome.storage.local.set(payload);
       this.invalidateSettingsCache();
 
       Logger.info('[SettingsStore] Settings saved successfully');
     } catch (error) {
+      signal?.throwIfAborted();
       Logger.error('[SettingsStore] Failed to save settings', { error });
       if (error instanceof ExtensionError) {
         throw error;
@@ -516,7 +591,7 @@ export class SettingsStore {
     return this.saveMutex.withLock(async () => {
       try {
         await this.encryptionService.ensureEncryptionReady();
-        const settings = await this.getSettings();
+        const settings = await this.readSettings(true);
         const currentCache = settings.selectorCache || [];
 
         const filtered = currentCache.filter((item) => item.domain !== hostname);
@@ -552,6 +627,7 @@ export class SettingsStore {
         selectorCache: _selectorCache,
         disabledDefaultConfigDomains: _disabledDefaultConfigDomains,
         crawlingConfigValidationByDomain: _crawlingConfigValidationByDomain,
+        crawlingConfigValidationFingerprints: _validationFingerprints,
         ...settingsToExport
       } = settings;
       const { apiKey: _apiKey, ...aiModelWithoutKey } = settingsToExport.aiModel;
@@ -585,12 +661,13 @@ export class SettingsStore {
         // Reuse the same zod-driven sanitizer that protects stored settings, so
         // imported payloads cannot inject unknown fields or bypass type checks.
         const sanitized = sanitizeStoredSettings(parsed);
-        const currentSettings = await this.getSettings();
+        const currentSettings = await this.readSettings(true);
         const {
           crawlingConfigs: _crawlingConfigs,
           selectorCache: _selectorCache,
           disabledDefaultConfigDomains: _disabledDefaultConfigDomains,
           crawlingConfigValidationByDomain: _crawlingConfigValidationByDomain,
+          crawlingConfigValidationFingerprints: _validationFingerprints,
           ...rest
         } = sanitized;
         // Older exports with an endpoint always described Chat Completions.
@@ -633,7 +710,12 @@ export class SettingsStore {
               : currentSettings.aiModel.apiKey;
         const settingsToImport: Partial<Settings> = {
           ...rest,
-          aiModel: { ...currentSettings.aiModel, ...importedModel, apiKey } as AIConfig,
+          aiModel: {
+            ...currentSettings.aiModel,
+            ...(endpointChanged ? { model: '' } : {}),
+            ...importedModel,
+            apiKey,
+          } as AIConfig,
         };
         await this._saveSettings(settingsToImport);
         Logger.info('[SettingsStore] Settings imported successfully');

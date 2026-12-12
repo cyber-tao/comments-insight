@@ -50,8 +50,8 @@ describe('ContentAIService', () => {
 
     await expect(
       service.callAI({
-        type: 'AI_EXTRACT_CONTENT',
-        payload: { chunks: ['<div>comment</div>'] },
+        type: 'AI_ANALYZE_STRUCTURE',
+        payload: { taskId: 'task', prompt: '<div>comment</div>' },
       }),
     ).rejects.toThrow('send failed');
 
@@ -61,8 +61,8 @@ describe('ContentAIService', () => {
   it('rejects when the port response contains an error envelope', async () => {
     const service = new ContentAIService();
     const promise = service.callAI({
-      type: 'AI_EXTRACT_CONTENT',
-      payload: { chunks: ['<div>comment</div>'] },
+      type: 'AI_ANALYZE_STRUCTURE',
+      payload: { taskId: 'task', prompt: '<div>comment</div>' },
     });
     const postedMessage = postMessageMock.mock.calls[0]?.[0] as { id: string };
     const messageListener = addMessageListener.mock.calls[0]?.[0] as (message: {
@@ -89,8 +89,8 @@ describe('ContentAIService', () => {
     const controller = new AbortController();
     const promise = service.callAI(
       {
-        type: 'AI_EXTRACT_CONTENT',
-        payload: { chunks: ['<div>comment</div>'] },
+        type: 'AI_ANALYZE_STRUCTURE',
+        payload: { taskId: 'task', prompt: '<div>comment</div>' },
       },
       controller.signal,
     );
@@ -109,8 +109,8 @@ describe('ContentAIService', () => {
   it('ignores responses for unknown request ids without clearing active requests', async () => {
     const service = new ContentAIService();
     const promise = service.callAI<string>({
-      type: 'AI_EXTRACT_CONTENT',
-      payload: { chunks: ['<div>comment</div>'] },
+      type: 'AI_ANALYZE_STRUCTURE',
+      payload: { taskId: 'task', prompt: '<div>comment</div>' },
     });
     const postedMessage = postMessageMock.mock.calls[0]?.[0] as { id: string };
     const messageListener = addMessageListener.mock.calls[0]?.[0] as (message: {
@@ -128,8 +128,8 @@ describe('ContentAIService', () => {
   it('rejects pending requests when reconnect attempts are exhausted', async () => {
     const service = new ContentAIService();
     const promise = service.callAI({
-      type: 'AI_EXTRACT_CONTENT',
-      payload: { chunks: ['<div>comment</div>'] },
+      type: 'AI_ANALYZE_STRUCTURE',
+      payload: { taskId: 'task', prompt: '<div>comment</div>' },
     });
     const disconnectListener = addDisconnectListener.mock.calls[0]?.[0] as () => void;
 
@@ -157,7 +157,7 @@ describe('ContentAIService', () => {
     const service = new ContentAIService();
     const idleTimeout = TIMEOUT.MESSAGE_OVERHEAD_MS + 123;
     const promise = service.callAI<string>(
-      { type: 'AI_EXTRACT_CONTENT', payload: { chunks: ['<div>comment</div>'] } },
+      { type: 'AI_ANALYZE_STRUCTURE', payload: { taskId: 'task', prompt: '<div>comment</div>' } },
       undefined,
       123,
     );
@@ -198,12 +198,12 @@ describe('ContentAIService', () => {
     const service = new ContentAIService();
     const idleTimeout = TIMEOUT.MESSAGE_OVERHEAD_MS + 123;
     const first = service.callAI<string>(
-      { type: 'AI_EXTRACT_CONTENT', payload: { chunks: ['first'] } },
+      { type: 'AI_ANALYZE_STRUCTURE', payload: { taskId: 'task', prompt: 'first' } },
       undefined,
       123,
     );
     const second = service.callAI<string>(
-      { type: 'AI_EXTRACT_CONTENT', payload: { chunks: ['second'] } },
+      { type: 'AI_ANALYZE_STRUCTURE', payload: { taskId: 'task', prompt: 'second' } },
       undefined,
       123,
     );
@@ -235,7 +235,7 @@ describe('ContentAIService', () => {
       const controller = new AbortController();
       const idleTimeout = TIMEOUT.MESSAGE_OVERHEAD_MS + 123;
       const promise = service.callAI<string>(
-        { type: 'AI_EXTRACT_CONTENT', payload: { chunks: ['comment'] } },
+        { type: 'AI_ANALYZE_STRUCTURE', payload: { taskId: 'task', prompt: 'comment' } },
         controller.signal,
         123,
       );
@@ -289,8 +289,8 @@ describe('ContentAIService', () => {
     const service = new ContentAIService();
     const promise = service.callAI(
       {
-        type: 'AI_EXTRACT_CONTENT',
-        payload: { chunks: ['<div>comment</div>'] },
+        type: 'AI_ANALYZE_STRUCTURE',
+        payload: { taskId: 'task', prompt: '<div>comment</div>' },
       },
       undefined,
       123,
@@ -322,8 +322,8 @@ describe('ContentAIService', () => {
   it('enforces MAX_RECONNECT_ATTEMPTS when ports connect and immediately disconnect', async () => {
     const service = new ContentAIService();
     const promise = service.callAI({
-      type: 'AI_EXTRACT_CONTENT',
-      payload: { chunks: ['<div>comment</div>'] },
+      type: 'AI_ANALYZE_STRUCTURE',
+      payload: { taskId: 'task', prompt: '<div>comment</div>' },
     });
     const rejection = expect(promise).rejects.toThrow(
       'Port reconnection failed after max attempts',
@@ -355,8 +355,8 @@ describe('ContentAIService', () => {
     const controller = new AbortController();
     const promise = service.callAI(
       {
-        type: 'AI_EXTRACT_CONTENT',
-        payload: { chunks: ['<div>comment</div>'] },
+        type: 'AI_ANALYZE_STRUCTURE',
+        payload: { taskId: 'task', prompt: '<div>comment</div>' },
       },
       controller.signal,
     );

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { cleanAndParseJsonObject, cleanAndParseJsonArray } from '@/utils/json-parser';
+import { cleanAndParseJsonObject } from '@/utils/json-parser';
 import { ExtensionError, ErrorCode } from '@/utils/errors';
 
 describe('json-parser', () => {
@@ -146,140 +146,6 @@ Let me know if you need more details.
     });
   });
 
-  describe('cleanAndParseJsonArray', () => {
-    it('should parse valid JSON array', () => {
-      const raw = '[1, 2, 3, 4, 5]';
-      const result = cleanAndParseJsonArray<number>(raw);
-
-      expect(result).toEqual([1, 2, 3, 4, 5]);
-    });
-
-    it('should parse array of objects', () => {
-      const raw = '[{"id": 1}, {"id": 2}]';
-      const result = cleanAndParseJsonArray<{ id: number }>(raw);
-
-      expect(result).toHaveLength(2);
-      expect(result[0].id).toBe(1);
-      expect(result[1].id).toBe(2);
-    });
-
-    it('should parse array with whitespace', () => {
-      const raw = '  [ "a", "b", "c" ]  ';
-      const result = cleanAndParseJsonArray<string>(raw);
-
-      expect(result).toEqual(['a', 'b', 'c']);
-    });
-
-    it('should extract array from markdown code blocks', () => {
-      const raw = '```json\n["item1", "item2"]\n```';
-      const result = cleanAndParseJsonArray<string>(raw);
-
-      expect(result).toEqual(['item1', 'item2']);
-    });
-
-    it('should handle array with text before and after', () => {
-      const raw = 'Results: ["result1", "result2"] End.';
-      const result = cleanAndParseJsonArray<string>(raw);
-
-      expect(result).toEqual(['result1', 'result2']);
-    });
-
-    it('should parse nested arrays', () => {
-      const raw = '[[1, 2], [3, 4], [5, 6]]';
-      const result = cleanAndParseJsonArray<number[]>(raw);
-
-      expect(result).toEqual([
-        [1, 2],
-        [3, 4],
-        [5, 6],
-      ]);
-    });
-
-    it('should handle mixed types in array', () => {
-      const raw = '[1, "two", true, null, {"key": "value"}]';
-      const result = cleanAndParseJsonArray<unknown>(raw);
-
-      expect(result[0]).toBe(1);
-      expect(result[1]).toBe('two');
-      expect(result[2]).toBe(true);
-      expect(result[3]).toBeNull();
-      expect(result[4]).toEqual({ key: 'value' });
-    });
-
-    it('should handle empty array', () => {
-      const raw = '[]';
-      const result = cleanAndParseJsonArray(raw);
-
-      expect(result).toEqual([]);
-    });
-
-    it('should throw ExtensionError for invalid JSON array', () => {
-      const raw = '[invalid]';
-
-      expect(() => cleanAndParseJsonArray(raw)).toThrow(ExtensionError);
-      expect(() => cleanAndParseJsonArray(raw)).toThrow(/Failed to parse JSON array/);
-    });
-
-    it('should throw error with correct error code for arrays', () => {
-      const raw = 'definitely not an array';
-
-      try {
-        cleanAndParseJsonArray(raw);
-        expect.fail('Should have thrown');
-      } catch (error) {
-        expect(error).toBeInstanceOf(ExtensionError);
-        expect((error as ExtensionError).code).toBe(ErrorCode.AI_INVALID_RESPONSE);
-      }
-    });
-
-    it('should handle array in AI response format', () => {
-      const raw = `
-Here are the extracted comments:
-
-\`\`\`json
-[
-  {"username": "user1", "content": "Great!"},
-  {"username": "user2", "content": "Thanks!"}
-]
-\`\`\`
-      `;
-      const result = cleanAndParseJsonArray<{
-        username: string;
-        content: string;
-      }>(raw);
-
-      expect(result).toHaveLength(2);
-      expect(result[0].username).toBe('user1');
-      expect(result[1].content).toBe('Thanks!');
-    });
-
-    it('should handle special characters in array strings', () => {
-      const raw = '["line\\nbreak", "tab\\there", "quote\\"here"]';
-      const result = cleanAndParseJsonArray<string>(raw);
-
-      expect(result[0]).toBe('line\nbreak');
-      expect(result[1]).toBe('tab\there');
-      expect(result[2]).toBe('quote"here');
-    });
-
-    it('should handle unicode in arrays', () => {
-      const raw = '["中文", "日本語", "한국어", "🌍"]';
-      const result = cleanAndParseJsonArray<string>(raw);
-
-      expect(result).toEqual(['中文', '日本語', '한국어', '🌍']);
-    });
-
-    it('should handle large arrays', () => {
-      const items = Array.from({ length: 1000 }, (_, i) => i);
-      const raw = JSON.stringify(items);
-      const result = cleanAndParseJsonArray<number>(raw);
-
-      expect(result).toHaveLength(1000);
-      expect(result[0]).toBe(0);
-      expect(result[999]).toBe(999);
-    });
-  });
-
   describe('edge cases', () => {
     it('should handle JSON with BOM', () => {
       const raw = '\uFEFF{"key": "value"}';
@@ -293,24 +159,6 @@ Here are the extracted comments:
       const result = cleanAndParseJsonObject<{ actual: string }>(raw);
 
       expect(result.actual).toBe('data');
-    });
-
-    it('should handle object when looking for array and vice versa', () => {
-      // cleanAndParseJsonObject on array-like input
-      // When input is '[1,2,3]', indexOf('{') returns -1, so it tries to parse the whole string
-      // JSON.parse('[1,2,3]') succeeds and returns an array
-      const arrayInput = '[1, 2, 3]';
-      // This actually succeeds because JSON.parse can parse arrays too
-      const arrayResult = cleanAndParseJsonObject(arrayInput);
-      expect(Array.isArray(arrayResult)).toBe(true);
-
-      // cleanAndParseJsonArray on object-like input
-      // When input is '{"key": "value"}', indexOf('[') returns -1, so it tries to parse the whole string
-      // JSON.parse('{"key": "value"}') succeeds and returns an object
-      const objectInput = '{"key": "value"}';
-      // This also succeeds because JSON.parse can parse objects too
-      const objectResult = cleanAndParseJsonArray(objectInput);
-      expect(Array.isArray(objectResult)).toBe(false);
     });
 
     it('should handle very deeply nested structures', () => {

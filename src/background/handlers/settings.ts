@@ -59,7 +59,11 @@ export async function handleSaveSettings(
     await context.crawlingConfigUpdateService?.syncAlarmSchedule(latestSettings);
   }
   if (userSettings.crawlingConfigs !== undefined) {
-    await context.crawlingConfigUpdateService?.reconcileWithLocalConfigs();
+    try {
+      await context.crawlingConfigUpdateService?.reconcileWithLocalConfigs();
+    } catch (error) {
+      Logger.warn('[SettingsHandler] Saved rules but failed to refresh update state', { error });
+    }
   }
   return { success: true };
 }
@@ -107,30 +111,21 @@ export async function handleGetCrawlingConfig(
   return { config };
 }
 
-export async function handleSaveCrawlingConfig(
-  message: Extract<Message, { type: 'SAVE_CRAWLING_CONFIG' }>,
-  context: HandlerContext,
-): Promise<SuccessResponse> {
-  const { config } = message.payload || {};
-  if (!config || !config.domain) {
-    throw new ExtensionError(ErrorCode.VALIDATION_ERROR, 'Valid config with domain is required');
-  }
-  await context.crawlingConfigStore.saveCrawlingConfig(config);
-  await context.crawlingConfigUpdateService?.reconcileWithLocalConfigs();
-  return { success: true };
-}
-
 export async function handleUpdateFieldValidation(
   message: Extract<Message, { type: 'UPDATE_FIELD_VALIDATION' }>,
   context: HandlerContext,
 ): Promise<SuccessResponse> {
-  const { domain, fieldValidation } = message.payload || {};
+  const { domain, fieldValidation, expectedRuleFingerprint } = message.payload || {};
 
   if (!domain || !fieldValidation) {
     throw new ExtensionError(ErrorCode.VALIDATION_ERROR, 'Domain and fieldValidation are required');
   }
 
-  await context.settingsStore.updateFieldValidation(domain, fieldValidation);
+  await context.settingsStore.updateFieldValidation(
+    domain,
+    fieldValidation,
+    expectedRuleFingerprint,
+  );
 
   return { success: true };
 }
@@ -160,6 +155,7 @@ export async function handleDismissCrawlingConfigUpdate(
 ): Promise<{ state: CrawlingConfigUpdateState }> {
   const state = await context.crawlingConfigUpdateService.dismissCurrentUpdate({
     dismissRemaining: message.payload?.dismissRemaining === true,
+    expectedRemoteFingerprint: message.payload?.expectedRemoteFingerprint,
   });
   return { state };
 }

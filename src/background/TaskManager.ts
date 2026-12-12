@@ -20,6 +20,8 @@ import { TaskProgressCalculator } from './TaskProgressCalculator';
 export interface TaskResult {
   /** Number of AI tokens consumed during the task */
   tokensUsed?: number;
+  /** The Markdown report was saved but its optional HTML rendering failed. */
+  dynamicReportFailed?: boolean;
   /** Number of comments extracted or analyzed */
   commentsCount?: number;
   /** Preferred title for notifications */
@@ -84,6 +86,7 @@ interface RecoverInterruptedTaskOptions {
  */
 export class TaskManager {
   private tasks: Map<string, Task> = new Map();
+  private readonly committingRules = new WeakSet<Task>();
   private queue: string[] = [];
   private currentTaskId: string | null = null;
   private abortControllers: Map<string, AbortController> = new Map();
@@ -411,6 +414,8 @@ export class TaskManager {
     task.progress = 100;
     task.endTime = Date.now();
 
+    if (task.type === 'analyze' && result?.dynamicReportFailed) task.dynamicReportFailed = true;
+
     // Update tokens used if provided in result
     if (result && typeof result.tokensUsed === 'number') {
       task.tokensUsed = result.tokensUsed;
@@ -485,20 +490,47 @@ export class TaskManager {
     this.processQueue();
   }
 
+  // chrome.storage.local.set cannot be recalled once submitted. The write
+  // result owns the task's final status from this point.
+  beginRuleCommit(task: Task): void {
+    if (
+      task.type !== 'config' ||
+      this.tasks.get(task.id) !== task ||
+      task.status !== 'running' ||
+      this.getAbortSignal(task.id)?.aborted !== false
+    ) {
+      throw new ExtensionError(ErrorCode.TASK_CANCELLED, 'Rule generation no longer active');
+    }
+    this.committingRules.add(task);
+  }
+
+  isRuleCommitting(taskId: string): boolean {
+    const task = this.tasks.get(taskId);
+    return !!task && task.status === 'running' && this.committingRules.has(task);
+  }
+
+  private isInterrupted(task: Task): boolean {
+    return (
+      task.status === 'failed' &&
+      !task.cancelledByUser &&
+      (task.interruptedByRestart === true ||
+        task.error === i18n.t(ERROR_KEYS.TASK_INTERRUPTED_BY_RESTART))
+    );
+  }
+
   /**
    * Cancel a running or pending task
    * @param taskId - ID of the task to cancel
    */
-  cancelTask(taskId: string): void {
+  async cancelTask(taskId: string): Promise<boolean> {
     const task = this.tasks.get(taskId);
-    if (!task) {
-      Logger.warn(`[TaskManager] Task not found: ${taskId}`);
-      return;
-    }
-
-    if (task.status === 'completed' || task.status === 'failed') {
-      Logger.warn(`[TaskManager] Cannot cancel task in ${task.status} state`);
-      return;
+    if (
+      !task ||
+      task.status === 'completed' ||
+      this.isRuleCommitting(taskId) ||
+      (task.status === 'failed' && (task.type === 'analyze' || !this.isInterrupted(task)))
+    ) {
+      return false;
     }
 
     // Remove from queue if pending
@@ -521,15 +553,18 @@ export class TaskManager {
     task.status = 'failed';
     task.error = i18n.t(ERROR_KEYS.TASK_CANCELLED_BY_USER);
     task.cancelledByUser = true;
+    task.interruptedByRestart = undefined;
+    task.message = task.error;
+    task.detailedProgress = undefined;
     task.endTime = Date.now();
 
     Logger.info(`[TaskManager] Task cancelled: ${taskId}`);
     this.notifyTaskUpdate(task, { immediate: true });
     this.autoCleanFinishedTasks();
-    this.saveState().catch((error) => {
-      Logger.warn('[TaskManager] Failed to persist cancelled task state', { error });
-    });
+    const persisted = this.saveState();
     this.processQueue();
+    await persisted;
+    return true;
   }
 
   /**
@@ -554,7 +589,7 @@ export class TaskManager {
     // Newer persisted tasks carry the language-independent interruptedByRestart
     // flag; the localized-error comparison only stays as a legacy fallback for
     // state written before the flag existed.
-    const interruptedMessage = i18n.t(ERROR_KEYS.TASK_INTERRUPTED_BY_RESTART);
+    if (task.cancelledByUser) return undefined;
     const tabMatchesSender =
       typeof options.senderTabId !== 'number' ||
       typeof task.tabId !== 'number' ||
@@ -565,11 +600,7 @@ export class TaskManager {
       typeof task.endTime !== 'number' ||
       Date.now() - task.endTime <= options.maxAgeMs;
     const canRecoverFromInterruption =
-      task.status === 'failed' &&
-      (task.interruptedByRestart === true || task.error === interruptedMessage) &&
-      tabMatchesSender &&
-      taskTypeMatches &&
-      withinRecoveryWindow;
+      this.isInterrupted(task) && tabMatchesSender && taskTypeMatches && withinRecoveryWindow;
 
     if (task.status === 'running') {
       return task;

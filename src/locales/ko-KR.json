@@ -134,11 +134,7 @@
     "settingsConflict": "다른 페이지에서 설정이 변경되었습니다. 저장하지 않은 편집 내용은 유지됩니다. 다시 저장하려면 페이지를 새로고침하세요.",
     "importedSuccess": "설정을 가져와 적용했습니다.",
     "domAnalysisConfig": "DOM 분석 설정",
-    "domAnalysisHint": "AI가 페이지 구조를 분석할 깊이를 설정합니다(고급 옵션).",
-    "initialDepth": "초기 깊이",
-    "initialDepthHint": "DOM 트리 분석을 시작할 때 탐색하는 깊이",
-    "expandDepth": "확장 깊이",
-    "expandDepthHint": "특정 노드를 추가로 탐색할 때의 깊이",
+    "domAnalysisHint": "규칙을 생성할 때 읽을 페이지 구조의 깊이를 제한합니다.",
     "maxDepth": "최대 깊이",
     "maxDepthHint": "전체 DOM 구조를 분석할 최대 깊이입니다. 복잡한 페이지에서는 20 이상을 권장합니다.",
     "recommended": "권장",
@@ -175,7 +171,7 @@
     "configureAllFields": "필수 항목을 모두 입력하세요",
     "crawlingConfigs": {
       "title": "추출 규칙",
-      "subtitle": "사이트별 추출 규칙을 관리합니다. 저장한 규칙은 AI 자동 감지보다 우선합니다.",
+      "subtitle": "사이트별 추출 규칙을 관리합니다. 하위 도메인에는 가장 구체적인 규칙이 적용됩니다.",
       "newConfig": "새 규칙",
       "importConfig": "가져오기",
       "exportConfig": "내보내기",
@@ -190,7 +186,7 @@
       "syncSuccessWithCount": "동기화 완료. {{added}}개 추가, {{updated}}개 업데이트",
       "conflictFieldCount": "{{count}}개 필드",
       "conflictFieldsCount": "{{count}}개 필드",
-      "noConfigs": "저장된 규칙이 없습니다. 사이트에서 추출할 때 규칙이 자동으로 생성됩니다.",
+      "noConfigs": "규칙이 없습니다. 규칙을 추가하거나 가져오거나 대상 페이지에서 확장 프로그램을 열고 설정을 생성하세요.",
       "updated": "업데이트됨",
       "exportSelectAtLeastOne": "내보낼 규칙을 하나 이상 선택하세요.",
       "importTitle": "추출 규칙 가져오기",
@@ -244,8 +240,8 @@
       "saveChanges": "변경 사항 저장",
       "invalidDraft": "규칙이 올바르지 않습니다. 필수 선택자를 입력한 뒤 저장하세요. 편집 내용은 유지됩니다.",
       "cancel": "취소",
-      "domain": "도메인 또는 URL 패턴",
-      "domainHint": "예: youtube.com 또는 https://example.com/blog/*",
+      "domain": "도메인",
+      "domainHint": "example.com",
       "commentSection": "댓글 영역",
       "containerSelector": "컨테이너 선택자(전체 댓글을 포함하는 요소)",
       "itemSelector": "항목 선택자(개별 댓글 요소)",
@@ -267,13 +263,19 @@
       "matched": "일치",
       "notMatched": "일치 항목 없음",
       "selectorExample": ".class 또는 #id",
-      "selector": "선택자",
       "selectorType": "선택자 유형",
       "optionalAttribute": "속성(선택 사항)",
-      "selectForExport": "내보낼 {{domain}} 선택"
+      "selectForExport": "내보낼 {{domain}} 선택",
+      "intervalHours": "{{hours}}시간",
+      "duplicateDomain": "이 도메인의 기존 규칙을 수정하세요.",
+      "ruleConflict": "다른 페이지에서 규칙이 바뀌었습니다. 유지된 초안을 최신 규칙과 비교한 후 저장하세요.",
+      "invalidMerge": "답글 컨테이너와 항목을 모두 선택하거나 답글 규칙을 함께 삭제하세요.",
+      "compareLatest": "최신 규칙과 비교"
     },
     "placeholder_language_name": "선택한 보고서 언어의 이름입니다.",
-    "placeholder_top_comments_data": "수집한 댓글 중 인기 댓글 일부입니다."
+    "placeholder_top_comments_data": "수집한 댓글 중 인기 댓글 일부입니다.",
+    "numberRange": "{{min}}~{{max}} 사이의 정수를 입력하세요.",
+    "retrySave": "저장 다시 시도"
   },
   "history": {
     "title": "기록",
@@ -414,7 +416,9 @@
     "sourcePageChanged": "원본 페이지가 변경되었습니다. 대상 페이지에서 확장 프로그램을 다시 열고 시도하세요.",
     "extractionResultTooLarge": "추출된 댓글과 답글이 결과 한도를 초과했습니다. 댓글 수를 줄이고 다시 시도하세요.",
     "aiEndpointRedirect": "AI 엔드포인트가 리디렉션을 반환했습니다. 설정에 최종 API URL을 입력하세요.",
-    "dynamicReportContextExceeded": "분석 보고서와 프롬프트가 모델의 컨텍스트 한도를 초과합니다. 컨텍스트 창을 늘리거나 보고서 프롬프트를 줄이세요. Markdown 보고서는 저장되어 있습니다."
+    "dynamicReportContextExceeded": "분석 보고서와 프롬프트가 모델의 컨텍스트 한도를 초과합니다. 컨텍스트 창을 늘리거나 보고서 프롬프트를 줄이세요. Markdown 보고서는 저장되어 있습니다.",
+    "crawlingRuleMissing": "이 페이지의 추출 규칙을 먼저 생성하거나 추가하세요.",
+    "analysisContextExceeded": "분석이 모델 한도를 초과합니다. 프롬프트를 줄이거나 컨텍스트 크기를 늘리세요."
   },
   "notification": {
     "extractionCompleted": "‘{{title}}’ 댓글 추출 완료{{comments}}",

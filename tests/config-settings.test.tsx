@@ -2,13 +2,14 @@
  * @vitest-environment jsdom
  */
 
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ConfigSettings } from '../src/options/components/ConfigSettings';
 import type { CrawlingConfig, CrawlingConfigUpdateState, Settings } from '../src/types';
 
 const loggerMock = vi.hoisted(() => ({
   error: vi.fn(),
+  warn: vi.fn(),
 }));
 
 const extensionApiMock = vi.hoisted(() => ({
@@ -41,6 +42,9 @@ vi.mock('../src/options/components/CrawlingConfigEditor', () => ({
       <div>editor:{config.domain}</div>
       <button onClick={() => onChange({ ...config, siteName: 'Updated Example' })}>
         editor-change-site-name
+      </button>
+      <button onClick={() => onChange({ ...config, domain: ' ExAmPle.Com ' })}>
+        editor-duplicate
       </button>
       <button
         onClick={() =>
@@ -147,9 +151,11 @@ function createSettings(configs: CrawlingConfig[] = []): Settings {
 
 describe('ConfigSettings', () => {
   const showToast = vi.fn();
+  const saveRules = vi.fn();
 
   beforeEach(() => {
     vi.clearAllMocks();
+    saveRules.mockResolvedValue(true);
     vi.stubGlobal('alert', vi.fn());
     vi.stubGlobal('fetch', vi.fn());
     extensionApiMock.getCrawlingConfigUpdateState.mockResolvedValue(null);
@@ -163,6 +169,7 @@ describe('ConfigSettings', () => {
   it('renders empty state and validates export selection', () => {
     render(
       <ConfigSettings
+        onSaveRules={saveRules}
         settings={createSettings()}
         onSettingsChange={vi.fn()}
         showToast={showToast}
@@ -175,11 +182,12 @@ describe('ConfigSettings', () => {
     expect(screen.getByText('options.crawlingConfigs.exportSelectAtLeastOne')).toBeTruthy();
   });
 
-  it('supports add, save, edit cancel, and delete flows', () => {
+  it('supports add, save, edit cancel, and delete flows', async () => {
     const onSettingsChange = vi.fn();
     const confirmDelete = vi.fn(async () => true);
     render(
       <ConfigSettings
+        onSaveRules={saveRules}
         settings={createSettings([createConfig()])}
         onSettingsChange={onSettingsChange}
         showToast={showToast}
@@ -190,19 +198,22 @@ describe('ConfigSettings', () => {
     fireEvent.click(screen.getByText('options.crawlingConfigs.newConfig'));
     expect(screen.getByText('editor:new-site.com')).toBeTruthy();
 
-    fireEvent.click(screen.getByText('editor-save'));
-    expect(onSettingsChange).not.toHaveBeenCalled();
+    await act(async () => {
+      fireEvent.click(screen.getByText('editor-save'));
+    });
+    expect(saveRules).not.toHaveBeenCalled();
     expect(screen.getByText('editor:new-site.com')).toBeTruthy();
     expect(showToast).toHaveBeenCalledWith('options.crawlingConfigs.invalidDraft', 'error');
     fireEvent.click(screen.getByText('editor-fill-required'));
-    fireEvent.click(screen.getByText('editor-save'));
-    expect(onSettingsChange).toHaveBeenCalledWith(
-      expect.objectContaining({
-        crawlingConfigs: expect.arrayContaining([
-          expect.objectContaining({ domain: 'example.com' }),
-          expect.objectContaining({ domain: 'new-site.com' }),
-        ]),
-      }),
+    await act(async () => {
+      fireEvent.click(screen.getByText('editor-save'));
+    });
+    expect(saveRules).toHaveBeenCalledWith(
+      expect.arrayContaining([
+        expect.objectContaining({ domain: 'example.com' }),
+        expect.objectContaining({ domain: 'new-site.com' }),
+      ]),
+      expect.any(String),
     );
 
     fireEvent.click(screen.getByText('options.crawlingConfigs.edit'));
@@ -217,13 +228,14 @@ describe('ConfigSettings', () => {
       cancelLabel: 'common.cancel',
       destructive: true,
     });
-    return waitFor(() => expect(onSettingsChange).toHaveBeenCalledWith({ crawlingConfigs: [] }));
+    return waitFor(() => expect(saveRules).toHaveBeenCalledWith([], expect.any(String)));
   });
 
-  it('keeps invalid edited rules local and accepts replies with no expansion button', () => {
+  it('keeps invalid edited rules local and accepts replies with no expansion button', async () => {
     const onSettingsChange = vi.fn();
     render(
       <ConfigSettings
+        onSaveRules={saveRules}
         settings={createSettings([createConfig()])}
         onSettingsChange={onSettingsChange}
         showToast={showToast}
@@ -232,14 +244,18 @@ describe('ConfigSettings', () => {
     );
     fireEvent.click(screen.getByText('options.crawlingConfigs.edit'));
     fireEvent.click(screen.getByText('editor-invalid'));
-    fireEvent.click(screen.getByText('editor-save'));
+    await act(async () => {
+      fireEvent.click(screen.getByText('editor-save'));
+    });
     expect(screen.getByText('editor:example.com')).toBeTruthy();
-    expect(onSettingsChange).not.toHaveBeenCalled();
+    expect(saveRules).not.toHaveBeenCalled();
     expect(showToast).toHaveBeenCalledWith('options.crawlingConfigs.invalidDraft', 'error');
     fireEvent.click(screen.getByText('editor-fill-required'));
     fireEvent.click(screen.getByText('editor-replies'));
-    fireEvent.click(screen.getByText('editor-save'));
-    const saved = onSettingsChange.mock.calls[0][0].crawlingConfigs[0] as CrawlingConfig;
+    await act(async () => {
+      fireEvent.click(screen.getByText('editor-save'));
+    });
+    const saved = saveRules.mock.calls[0][0][0] as CrawlingConfig;
     expect(saved.replies).toMatchObject({
       container: { selector: '.replies' },
       item: { selector: '.reply' },
@@ -248,7 +264,7 @@ describe('ConfigSettings', () => {
     expect(screen.queryByText('editor:example.com')).toBeNull();
   });
 
-  it('updates lastUpdated only when config content changes on manual save', () => {
+  it('updates lastUpdated only when config content changes on manual save', async () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2026-03-09T10:00:00.000Z'));
 
@@ -256,6 +272,7 @@ describe('ConfigSettings', () => {
       const onSettingsChange = vi.fn();
       render(
         <ConfigSettings
+          onSaveRules={saveRules}
           settings={createSettings([createConfig({ lastUpdated: 1700000000000 })])}
           onSettingsChange={onSettingsChange}
           showToast={showToast}
@@ -265,9 +282,11 @@ describe('ConfigSettings', () => {
 
       fireEvent.click(screen.getByText('options.crawlingConfigs.edit'));
       fireEvent.click(screen.getByText('editor-change-site-name'));
-      fireEvent.click(screen.getByText('editor-save'));
+      await act(async () => {
+        fireEvent.click(screen.getByText('editor-save'));
+      });
 
-      const savedConfigs = onSettingsChange.mock.calls[0]?.[0]?.crawlingConfigs as CrawlingConfig[];
+      const savedConfigs = saveRules.mock.calls[0]?.[0] as CrawlingConfig[];
       expect(savedConfigs).toHaveLength(1);
       expect(savedConfigs[0]).toMatchObject({
         domain: 'example.com',
@@ -294,6 +313,7 @@ describe('ConfigSettings', () => {
 
     render(
       <ConfigSettings
+        onSaveRules={saveRules}
         settings={createSettings([
           createConfig({
             fieldValidation: {
@@ -327,15 +347,216 @@ describe('ConfigSettings', () => {
     expect(screen.queryByText('options.crawlingConfigs.syncDialogTitle')).toBeNull();
   });
 
+  it('rejects a renamed domain that conflicts after normalization', () => {
+    const settings = createSettings([
+      createConfig(),
+      createConfig({ domain: 'other.example', id: 'other' }),
+    ]);
+    render(
+      <ConfigSettings
+        settings={settings}
+        onSaveRules={saveRules}
+        onSettingsChange={vi.fn()}
+        initialDomain="other.example"
+        confirm={vi.fn()}
+        showToast={showToast}
+      />,
+    );
+    fireEvent.click(screen.getByText('editor-duplicate'));
+    fireEvent.click(screen.getByText('editor-save'));
+    expect(screen.getByRole('alert').textContent).toContain(
+      'options.crawlingConfigs.duplicateDomain',
+    );
+    expect(saveRules).not.toHaveBeenCalled();
+  });
+
+  it('preserves the draft when the same rule changes and allows a review before applying', async () => {
+    const props = {
+      onSaveRules: saveRules,
+      onSettingsChange: vi.fn(),
+      showToast,
+      confirm: vi.fn(),
+    };
+    const { rerender } = render(
+      <ConfigSettings {...props} settings={createSettings([createConfig()])} />,
+    );
+    fireEvent.click(screen.getByText('options.crawlingConfigs.edit'));
+    fireEvent.click(screen.getByText('editor-change-site-name'));
+    const latest = createConfig({ siteName: 'Edit in second page' });
+    rerender(<ConfigSettings {...props} settings={createSettings([latest])} />);
+    expect(screen.getByRole('alert').textContent).toContain('options.crawlingConfigs.ruleConflict');
+    fireEvent.click(screen.getByText('editor-save'));
+    expect(saveRules).not.toHaveBeenCalled();
+    expect(screen.getByText('Edit in second page')).toBeTruthy();
+    expect(screen.getByText('Updated Example')).toBeTruthy();
+    fireEvent.click(screen.getByText('options.crawlingConfigs.mergeUseAllIncoming'));
+    await act(async () => {
+      fireEvent.click(screen.getByText('options.crawlingConfigs.importApply'));
+    });
+    expect(saveRules).toHaveBeenCalledWith(
+      [expect.objectContaining({ siteName: 'Updated Example' })],
+      expect.stringContaining('Edit in second page'),
+    );
+  });
+
+  it('retains a custom check interval and exposes keyboard-accessible import', () => {
+    const settings = { ...createSettings(), crawlingConfigUpdateCheckIntervalHours: 48 };
+    render(
+      <ConfigSettings
+        settings={settings}
+        onSaveRules={saveRules}
+        onSettingsChange={vi.fn()}
+        confirm={vi.fn()}
+        showToast={showToast}
+      />,
+    );
+    const select = screen.getByLabelText(
+      'options.crawlingConfigs.autoCheckInterval',
+    ) as HTMLSelectElement;
+    expect(select.value).toBe('48');
+    expect(Array.from(select.options).map((o) => o.value)).toEqual(['12', '24', '48', '168']);
+    const input = screen.getByLabelText('options.crawlingConfigs.importConfig');
+    expect(input.tabIndex).toBe(0);
+    expect(input.classList.contains('hidden')).toBe(false);
+  });
+
+  it('waits for a save acknowledgement and keeps the filtered preview on failure', async () => {
+    const settings = {
+      ...createSettings([createConfig()]),
+      disabledDefaultConfigDomains: ['disabled.test'],
+    };
+    const state = {
+      hasUpdate: true,
+      remoteFingerprint: 'version-1',
+      summary: { addedDomains: [], updatedDomains: ['example.com'], totalChanges: 1 },
+      remoteConfigs: [
+        createConfig({ id: 'disabled', domain: 'disabled.test' }),
+        createConfig({ siteName: 'Incoming' }),
+      ],
+    };
+    let finish!: (ok: boolean) => void;
+    saveRules.mockReturnValueOnce(
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+    );
+    render(
+      <ConfigSettings
+        settings={settings}
+        onSaveRules={saveRules}
+        onSettingsChange={vi.fn()}
+        confirm={vi.fn()}
+        showToast={showToast}
+        updateState={state}
+        initialAction="sync"
+      />,
+    );
+    expect(await screen.findByText('Incoming')).toBeTruthy();
+    expect(screen.queryByText('disabled.test')).toBeNull();
+    fireEvent.click(screen.getByText('options.crawlingConfigs.importApply'));
+    expect(saveRules.mock.calls[0][0]).toHaveLength(1);
+    expect(showToast).not.toHaveBeenCalled();
+    expect(extensionApiMock.dismissCrawlingConfigUpdate).not.toHaveBeenCalled();
+    await act(async () => {
+      finish(false);
+    });
+    expect(screen.getByRole('alert').textContent).toBe('options.savedError');
+    expect(extensionApiMock.dismissCrawlingConfigUpdate).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByText('options.crawlingConfigs.mergeKeepAllCurrent'));
+    await act(async () => {
+      fireEvent.click(screen.getByText('options.crawlingConfigs.importApply'));
+    });
+    expect(showToast).toHaveBeenCalledWith('sync:0/0', 'success');
+    expect(extensionApiMock.dismissCrawlingConfigUpdate).toHaveBeenCalledWith({
+      expectedRemoteFingerprint: 'version-1',
+      dismissRemaining: true,
+    });
+  });
+
+  it.each(['check', 'deep-link'])(
+    'ignores a delayed %s preview after starting a rule draft',
+    async (origin) => {
+      let finish!: (value: CrawlingConfigUpdateState) => void;
+      const delayed = new Promise<CrawlingConfigUpdateState>((resolve) => {
+        finish = resolve;
+      });
+      if (origin === 'check')
+        extensionApiMock.checkCrawlingConfigUpdates.mockReturnValueOnce(delayed);
+      else extensionApiMock.getCrawlingConfigUpdateState.mockReturnValueOnce(delayed);
+      render(
+        <ConfigSettings
+          settings={createSettings([createConfig()])}
+          onSaveRules={saveRules}
+          initialAction={origin === 'check' ? null : 'sync'}
+          onSettingsChange={vi.fn()}
+          showToast={showToast}
+          confirm={vi.fn()}
+        />,
+      );
+      if (origin === 'check') fireEvent.click(screen.getByText('options.crawlingConfigs.checkNow'));
+      fireEvent.click(screen.getByText('options.crawlingConfigs.edit'));
+      fireEvent.click(screen.getByText('editor-change-site-name'));
+      await act(async () => {
+        finish({
+          hasUpdate: true,
+          summary: { addedDomains: ['other.test'], updatedDomains: [], totalChanges: 1 },
+          remoteConfigs: [createConfig({ id: 'other', domain: 'other.test' })],
+        });
+      });
+      expect(screen.queryByRole('dialog')).toBeNull();
+      expect(screen.queryByText('other.test')).toBeNull();
+      expect(saveRules).not.toHaveBeenCalled();
+      await act(async () => {
+        fireEvent.click(screen.getByText('editor-save'));
+      });
+      expect(saveRules).toHaveBeenCalledExactlyOnceWith(
+        [expect.objectContaining({ siteName: 'Updated Example' })],
+        expect.any(String),
+      );
+    },
+  );
+
+  it('recomputes a stale sync preview before allowing a save', async () => {
+    const props = {
+      onSaveRules: saveRules,
+      onSettingsChange: vi.fn(),
+      confirm: vi.fn(),
+      showToast,
+      initialAction: 'sync' as const,
+      updateState: {
+        hasUpdate: true,
+        summary: { addedDomains: [], updatedDomains: ['example.com'], totalChanges: 1 },
+        remoteConfigs: [createConfig({ siteName: 'Incoming' })],
+      },
+    };
+    const { rerender } = render(
+      <ConfigSettings {...props} settings={createSettings([createConfig()])} />,
+    );
+    expect(await screen.findByText('Incoming')).toBeTruthy();
+    rerender(
+      <ConfigSettings
+        {...props}
+        settings={createSettings([createConfig({ siteName: 'New local' })])}
+      />,
+    );
+    expect(screen.queryByText('options.crawlingConfigs.importApply')).toBeNull();
+    fireEvent.click(screen.getByText('options.crawlingConfigs.compareLatest'));
+    expect(screen.getByText('New local')).toBeTruthy();
+    expect(screen.getByText('options.crawlingConfigs.importApply')).toBeTruthy();
+    expect(saveRules).not.toHaveBeenCalled();
+  });
+
   it('applies remote sync additions after confirmation', async () => {
     const onSettingsChange = vi.fn();
-    vi.mocked(fetch).mockResolvedValue({
-      ok: true,
-      json: async () => [createConfig({ id: 'config-2', domain: 'remote.com' })],
-    } as Response);
+    extensionApiMock.checkCrawlingConfigUpdates.mockResolvedValueOnce({
+      hasUpdate: true,
+      remoteFingerprint: 'remote-round-1',
+      remoteConfigs: [createConfig({ id: 'config-2', domain: 'remote.com' })],
+    });
 
     render(
       <ConfigSettings
+        onSaveRules={saveRules}
         settings={createSettings([createConfig()])}
         onSettingsChange={onSettingsChange}
         showToast={showToast}
@@ -347,19 +568,21 @@ describe('ConfigSettings', () => {
     fireEvent.click(screen.getByText('options.crawlingConfigs.syncDialogConfirm'));
 
     await waitFor(() => {
-      expect(fetch).toHaveBeenCalledOnce();
+      expect(extensionApiMock.checkCrawlingConfigUpdates).toHaveBeenCalledWith(true);
+      expect(fetch).not.toHaveBeenCalled();
       expect(screen.getByText('remote.com')).toBeTruthy();
     });
 
-    fireEvent.click(screen.getByText('options.crawlingConfigs.importApply'));
+    await act(async () => {
+      fireEvent.click(screen.getByText('options.crawlingConfigs.importApply'));
+    });
 
-    expect(onSettingsChange).toHaveBeenCalledWith(
-      expect.objectContaining({
-        crawlingConfigs: expect.arrayContaining([
-          expect.objectContaining({ domain: 'example.com' }),
-          expect.objectContaining({ domain: 'remote.com' }),
-        ]),
-      }),
+    expect(saveRules).toHaveBeenCalledWith(
+      expect.arrayContaining([
+        expect.objectContaining({ domain: 'example.com' }),
+        expect.objectContaining({ domain: 'remote.com' }),
+      ]),
+      expect.any(String),
     );
   });
 
@@ -368,6 +591,7 @@ describe('ConfigSettings', () => {
     try {
       render(
         <ConfigSettings
+          onSaveRules={saveRules}
           settings={createSettings([createConfig({ domain: 'example.com', siteName: 'Example' })])}
           onSettingsChange={vi.fn()}
           showToast={showToast}
@@ -383,7 +607,7 @@ describe('ConfigSettings', () => {
     }
   });
 
-  it('strips empty optional standard fields before schema validation on save', () => {
+  it('strips empty optional standard fields before schema validation on save', async () => {
     const onSettingsChange = vi.fn();
     const configWithEmptyOptionalFields = createConfig({
       domain: 'partial.example.com',
@@ -398,6 +622,7 @@ describe('ConfigSettings', () => {
 
     render(
       <ConfigSettings
+        onSaveRules={saveRules}
         settings={createSettings([configWithEmptyOptionalFields])}
         onSettingsChange={onSettingsChange}
         showToast={showToast}
@@ -406,10 +631,12 @@ describe('ConfigSettings', () => {
     );
 
     fireEvent.click(screen.getByText('options.crawlingConfigs.edit'));
-    fireEvent.click(screen.getByText('editor-save'));
+    await act(async () => {
+      fireEvent.click(screen.getByText('editor-save'));
+    });
 
-    expect(onSettingsChange).toHaveBeenCalledWith({
-      crawlingConfigs: [
+    expect(saveRules).toHaveBeenCalledWith(
+      [
         expect.objectContaining({
           domain: 'partial.example.com',
           fields: [
@@ -418,7 +645,8 @@ describe('ConfigSettings', () => {
           ],
         }),
       ],
-    });
+      expect.any(String),
+    );
   });
 
   it('supports auto-check preferences, manual check now, update banner, and sync deep link', async () => {
@@ -434,10 +662,12 @@ describe('ConfigSettings', () => {
         totalChanges: 1,
       },
       remoteConfigs: [remoteConfig],
+      remoteFingerprint: 'remote-round-2',
     };
 
     const { rerender } = render(
       <ConfigSettings
+        onSaveRules={saveRules}
         settings={createSettings([createConfig()])}
         onSettingsChange={onSettingsChange}
         showToast={showToast}
@@ -461,7 +691,11 @@ describe('ConfigSettings', () => {
     expect(screen.getByText('options.crawlingConfigs.updateAvailableTitle')).toBeTruthy();
     fireEvent.click(screen.getByText('options.crawlingConfigs.dismissUpdate'));
     expect(extensionApiMock.dismissCrawlingConfigUpdate).toHaveBeenCalledOnce();
-    expect(onUpdateStateChange).toHaveBeenCalledWith(expect.objectContaining({ hasUpdate: false }));
+    await waitFor(() =>
+      expect(onUpdateStateChange).toHaveBeenCalledWith(
+        expect.objectContaining({ hasUpdate: false }),
+      ),
+    );
 
     // Check now finds updates and opens preview directly
     extensionApiMock.checkCrawlingConfigUpdates.mockResolvedValueOnce(pendingState);
@@ -472,9 +706,12 @@ describe('ConfigSettings', () => {
     });
 
     // Applying remote sync calls dismissCrawlingConfigUpdate({ dismissRemaining: true })
-    fireEvent.click(screen.getByText('options.crawlingConfigs.importApply'));
+    await act(async () => {
+      fireEvent.click(screen.getByText('options.crawlingConfigs.importApply'));
+    });
     expect(extensionApiMock.dismissCrawlingConfigUpdate).toHaveBeenCalledWith({
       dismissRemaining: true,
+      expectedRemoteFingerprint: 'remote-round-2',
     });
 
     // initialAction="sync" strips URL action param and opens preview without extra confirmation
@@ -482,6 +719,7 @@ describe('ConfigSettings', () => {
     try {
       rerender(
         <ConfigSettings
+          onSaveRules={saveRules}
           settings={createSettings([createConfig()])}
           onSettingsChange={onSettingsChange}
           showToast={showToast}

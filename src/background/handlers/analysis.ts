@@ -1,4 +1,5 @@
-import { Message, Comment, Task, CrawlingConfig } from '@/types';
+import { z } from 'zod';
+import { Message, Task } from '@/types';
 import { HandlerContext } from './types';
 import { Logger } from '@/utils/logger';
 import { ExtensionError, ErrorCode } from '@/utils/errors';
@@ -6,29 +7,16 @@ import { AI as AI_CONST, ANALYSIS_FORMAT, TEXT } from '@/config/constants';
 import { createAnalysisDeadline } from './utils/task-completion';
 import { getDomain } from '@/utils/url';
 import { generateUniqueId } from '@/utils/id-generator';
-import { runWithConcurrencyLimit } from '@/utils/promise';
-import { cleanAndParseJsonObject, cleanAndParseJsonArray } from '@/utils/json-parser';
+import { cleanAndParseJsonObject } from '@/utils/json-parser';
 import { countComments } from '@/utils/comment-tree';
 
-interface ScraperAnalysisResult {
-  selectors: Record<string, string>;
-  structure: {
-    hasReplies: boolean;
-    repliesNested: boolean;
-    needsExpand: boolean;
-  };
-  confidence: number;
-}
+const detectedSectionSchema = z.object({
+  selectors: z.object({ commentContainer: z.string().trim().min(1) }),
+  confidence: z.number().min(0).max(1).optional(),
+});
 
 interface AIAnalyzeStructureResponse {
-  selectors?: Record<string, string>;
-  structure?: {
-    hasReplies: boolean;
-    repliesNested: boolean;
-    needsExpand: boolean;
-  };
-  confidence?: number;
-  data?: ScraperAnalysisResult;
+  data?: z.infer<typeof detectedSectionSchema>;
   error?: string;
 }
 
@@ -46,9 +34,9 @@ export async function handleStartAnalysis(
   message: Extract<Message, { type: 'START_ANALYSIS' }>,
   context: HandlerContext,
 ): Promise<StartAnalysisResponse> {
-  const { comments, metadata, historyId } = message.payload || {};
+  const { comments: suppliedComments, metadata, historyId } = message.payload || {};
 
-  if (!comments || !Array.isArray(comments)) {
+  if (!historyId && !suppliedComments?.length) {
     throw new ExtensionError(ErrorCode.VALIDATION_ERROR, 'Comments array is required');
   }
 
@@ -74,6 +62,7 @@ export async function handleStartAnalysis(
         stageMessageKey: AI_CONST.ANALYSIS_PROGRESS_MESSAGE_KEYS.WAITING,
       });
 
+      let comments = suppliedComments;
       let platform = ANALYSIS_FORMAT.UNKNOWN_PLATFORM;
       let url = ANALYSIS_FORMAT.UNKNOWN_URL;
       let title = ANALYSIS_FORMAT.UNKNOWN_TITLE;
@@ -85,6 +74,8 @@ export async function handleStartAnalysis(
         if (!historyItem) {
           throw createHistoryNotFoundError(historyId);
         }
+        // Use one persisted snapshot for both the comment tree and its source.
+        comments = historyItem.comments;
         platform = historyItem.platform || ANALYSIS_FORMAT.UNKNOWN_PLATFORM;
         url = historyItem.url || ANALYSIS_FORMAT.UNKNOWN_URL;
         title = historyItem.title || TEXT.UNTITLED;
@@ -98,6 +89,11 @@ export async function handleStartAnalysis(
         postContent = metadata?.postContent || postContent;
       }
 
+      if (!comments?.length) {
+        throw new ExtensionError(ErrorCode.VALIDATION_ERROR, TEXT.NO_ANALYZABLE_COMMENTS, {
+          messageKey: 'errors.noCommentsFound',
+        });
+      }
       const analysisMetadata = { platform, url, title, videoTime, postContent };
       const result = await context.commentAnalyzer.analyzeComments(
         comments,
@@ -169,6 +165,7 @@ export async function handleStartAnalysis(
       }
 
       let tokensUsed = result.tokensUsed;
+      let dynamicReportFailed = false;
       if (settings.generateDynamicReport !== false && result.markdown && !combinedSignal.aborted) {
         context.taskManager.updateDetailedProgress(taskId, {
           stage: 'generating',
@@ -229,6 +226,7 @@ export async function handleStartAnalysis(
           ) {
             throw dynamicError;
           }
+          dynamicReportFailed = true;
           Logger.warn('[AnalysisHandler] Dynamic HTML report unavailable; Markdown report saved', {
             taskId,
             error: dynamicError,
@@ -241,6 +239,7 @@ export async function handleStartAnalysis(
       }
       return {
         tokensUsed,
+        ...(dynamicReportFailed ? { dynamicReportFailed: true } : {}),
         commentsCount: totalCommentsCount,
         title,
         historyId: savedHistoryId,
@@ -409,27 +408,8 @@ export async function handleAIAnalyzeStructure(
       signal: context.requestSignal,
     });
 
-    const aggregated: ScraperAnalysisResult = {
-      selectors: {},
-      structure: { hasReplies: false, repliesNested: true, needsExpand: false },
-      confidence: 0,
-    };
-
-    try {
-      const data = cleanAndParseJsonObject<ScraperAnalysisResult>(response.content);
-      if (data.selectors && typeof data.selectors === 'object') {
-        aggregated.selectors = { ...aggregated.selectors, ...data.selectors };
-      }
-      if (data.structure) aggregated.structure = data.structure;
-      if (typeof data.confidence === 'number')
-        aggregated.confidence = Math.max(aggregated.confidence, data.confidence);
-    } catch (e) {
-      Logger.warn('[AnalysisHandler] Failed to parse AI structure response', {
-        error: e,
-      });
-    }
-
-    return { data: aggregated };
+    const data = detectedSectionSchema.parse(cleanAndParseJsonObject(response.content));
+    return { data };
   } catch (error) {
     Logger.error('[AnalysisHandler] AI structure analysis failed', { error });
     return {
@@ -437,56 +417,3 @@ export async function handleAIAnalyzeStructure(
     };
   }
 }
-
-export async function handleAIExtractContent(
-  message: Extract<Message, { type: 'AI_EXTRACT_CONTENT' }>,
-  context: HandlerContext,
-): Promise<{ comments: Comment[]; error?: string }> {
-  const { chunks, systemPrompt } = message.payload || {};
-
-  if (!chunks || !Array.isArray(chunks) || chunks.length === 0) {
-    return { comments: [], error: 'No chunks provided' };
-  }
-
-  try {
-    const settings = await context.settingsStore.getSettings();
-    const allComments: Comment[] = [];
-
-    const tasks = chunks.map((chunk, i) => async () => {
-      if (!chunk.trim()) return [];
-      const response = await context.aiService.callAI({
-        prompt: chunk,
-        systemPrompt: systemPrompt || 'You are a data extractor. Return JSON only.',
-        config: settings.aiModel,
-        timeout: settings.aiTimeout,
-        signal: context.requestSignal,
-      });
-
-      const chunkComments = cleanAndParseJsonArray<Partial<Comment>>(response.content);
-      chunkComments.forEach((c, idx) => {
-        if (!c.id) c.id = `ai_${Date.now()}_${i}_${idx}`;
-        if (!c.timestamp) c.timestamp = ANALYSIS_FORMAT.UNKNOWN_TIMESTAMP;
-        if (!c.likes) c.likes = 0;
-        if (!c.replies) c.replies = [];
-      });
-      return chunkComments as Comment[];
-    });
-
-    const results = await runWithConcurrencyLimit(tasks, AI_CONST.MAX_CONCURRENT_REQUESTS || 3);
-
-    for (const chunkComments of results) {
-      allComments.push(...chunkComments);
-    }
-
-    return { comments: allComments };
-  } catch (error) {
-    Logger.error('[AnalysisHandler] AI extraction failed', { error });
-    return {
-      comments: [],
-      error: error instanceof Error ? error.message : 'Unknown error',
-    };
-  }
-}
-
-// Re-export types used by MessageRouter tests and future callers.
-export type { CrawlingConfig };

@@ -22,8 +22,8 @@ describe('bounded validation of untrusted input', () => {
     const read = vi.fn(() => ({}));
     Object.defineProperty(fields, 0, { get: read });
     const message = {
-      type: 'SAVE_CRAWLING_CONFIG',
-      payload: { config: { domain: 'example.com', fields } },
+      type: 'CONFIG_GENERATION_COMPLETED',
+      payload: { taskId: 'task', success: true, config: { domain: 'example.com', fields } },
     } as unknown as Message;
 
     expect(() => validateMessagePayload(message)).toThrow(/too large/);

@@ -90,6 +90,29 @@ describe('Timestamp normalization helpers & TimestampNormalizer', () => {
   });
 
   describe('normalizeCommentTimestamps', () => {
+    it('ignores cross-batch paths and keeps the original time for duplicate paths', async () => {
+      const comments = Array.from({ length: 30 }, (_, i) =>
+        mockComment({ id: String(i), timestamp: 'yesterday', replies: [] }),
+      );
+      const value = (path: string, hour: number) => ({
+        path,
+        timestamp: '2026-03-06T' + hour + ':00',
+      });
+      aiServiceMock.callAI
+        .mockResolvedValueOnce({
+          content: JSON.stringify([value('0', 10), value('1', 10), value('1', 11)]),
+        })
+        .mockResolvedValue({ content: JSON.stringify([value('0', 12)]) });
+      const result = await normalizer.normalizeCommentTimestamps(
+        comments,
+        mockAIConfig({ contextWindowSize: 4000, maxOutputTokens: 1000 }),
+        '2026-03-06T12:00',
+      );
+      expect(aiServiceMock.callAI.mock.calls.length).toBeGreaterThan(1);
+      expect(result[0].timestamp).toBe('2026-03-06T10:00');
+      expect(result[1].timestamp).toBe('yesterday');
+    });
+
     it('returns early when comments array is empty', async () => {
       const result = await normalizer.normalizeCommentTimestamps(
         [],

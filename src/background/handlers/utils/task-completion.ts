@@ -143,10 +143,16 @@ export function resolveRunningCompletionTask(
   taskId: string,
   context: HandlerContext,
   completionType: 'extraction' | 'config',
+  resultUrl?: string,
 ): Task | null {
   const task = context.taskManager.getTask(taskId);
   const expectedTaskType = completionType === 'config' ? 'config' : 'extract';
-  if (!task || task.type !== expectedTaskType || !isTaskSource(task, context.sender)) {
+  if (
+    !task ||
+    task.type !== expectedTaskType ||
+    !isTaskSource(task, context.sender) ||
+    (task.tabId !== undefined && resultUrl && !isSameSourcePage(resultUrl, task.url))
+  ) {
     return null;
   }
   if (task.status === 'running') {
@@ -237,7 +243,7 @@ function waitForTaskCompletion(
     };
 
     const onTabRemoved = (removedTabId: number): void => {
-      if (removedTabId !== tabId) {
+      if (removedTabId !== tabId || context.taskManager.isRuleCommitting(taskId)) {
         return;
       }
 
@@ -250,6 +256,7 @@ function waitForTaskCompletion(
     const onTabUpdated = (updatedTabId: number, change: chrome.tabs.OnUpdatedInfo): void => {
       if (
         updatedTabId !== tabId ||
+        context.taskManager.isRuleCommitting(taskId) ||
         (change.status !== 'loading' && (!change.url || isSameSourcePage(change.url, sourceUrl)))
       ) {
         return;
@@ -292,6 +299,7 @@ function waitForTaskCompletion(
     };
 
     timeoutId = setTimeout(() => {
+      if (context.taskManager.isRuleCommitting(taskId)) return;
       notifyCancelExtraction(tabId, sourceDocumentId, taskId, timeoutWarnLabel);
       settleReject(new ExtensionError(ErrorCode.TIMEOUT_ERROR, timeoutMessage));
       context.taskManager.abortTask(taskId);
