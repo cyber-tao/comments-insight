@@ -1,6 +1,6 @@
 # Comments Insight Privacy Policy
 
-Last updated: December 5, 2026
+Last updated: December 12, 2026
 
 Comments Insight is a browser extension that extracts comments from webpages and, when requested by the user, sends selected page data to an AI API endpoint configured by the user. This policy describes the data handled by the extension and where it goes.
 
@@ -23,7 +23,7 @@ The extension does not send browsing history to the developer or build a develop
 
 The configured API URL, model name, API key, timeout, token limits, and prompt templates are stored in `chrome.storage.local`. The API key is encrypted locally, but the key material is stored in the same extension storage. This protects against accidental plaintext exposure; it is not a security boundary against malware, a compromised browser profile, or another actor with local access.
 
-The API key is sent only to the user-configured AI endpoint when the extension lists models, tests the connection, or invokes an AI feature. Settings exports omit the API key. Changing the endpoint in Options or importing a different endpoint without supplying a new key clears the existing key. Endpoint-bound edits from a stale settings page are rejected rather than attaching an old provider's credential or model to the new endpoint.
+The API key is sent only to the user-configured AI endpoint when the extension lists models, tests the connection, or invokes an AI feature. Settings exports omit the API key. Changing to a different normalized API endpoint clears the previous key and model in Options and during import. Values explicitly supplied for the new endpoint can be used. Equivalent URLs or a protocol change at the same endpoint retain the key and model. Stale edits bound to a different endpoint or protocol are rejected.
 
 Saving removal of a key also invalidates in-memory connection verification, so a late result from an earlier connection test cannot restore that key for a new operation. This does not automatically cancel a task that has already started or recall requests already sent to a provider.
 
@@ -35,19 +35,19 @@ The extension stores the following data locally:
 - settings, crawling rules, task state, selector cache, and token usage counters in extension storage;
 - credential-sanitized AI and system logs for local diagnostics; in Developer Mode, AI logs can contain full prompts, responses, and related page/comment content.
 
-This data remains on the device until it is deleted or overwritten through the extension, the browser's extension data is cleared, or the extension is uninstalled.
+When a record is added, the extension keeps the 200 most recent records by extraction time. System and AI logs each keep up to 100 entries. AI logs also have a total limit of 200,000 serialized characters. Older records are removed as these limits are reached. Data can also be deleted or overwritten through the extension, by clearing browser data, or by uninstalling the extension.
 
 ## Data sent to third parties
 
 ### User-selected AI provider
 
-Depending on the feature, requests to the configured AI provider may contain:
+Rules extract comments locally. Missing rules and read errors stop extraction. The extension never switches to direct AI extraction. When you use an AI feature, the provider may receive the following data.
 
-- the API key and selected model identifier;
-- simplified page DOM or page fragments for selector discovery and comment extraction;
-- extracted comments and post metadata for analysis;
-- analysis text and a report prompt for visual report generation;
-- custom prompt templates configured by the user.
+- Authentication and AI requests can include the configured API key and model identifier.
+- When you request a rule, the extension sends the hostname and filtered page structure, including tags, structural identifiers, class names and selected attributes. These may contain site-specific identifiers. The sample excludes page text, form values, link destinations and the full page URL.
+- Optional timestamp normalization sends time values, their positions and a reference time.
+- Analysis can include comments, replies, usernames, likes, timestamps and post metadata such as the title, URL and post content.
+- Visual reports may include the analysis, post metadata and up to ten top-level comments ranked by likes, with their authors and replies. Both analysis and visual reports can include your custom prompts.
 
 Remote AI endpoints must use HTTPS. Plain HTTP is accepted only for loopback development endpoints such as `localhost` or `127.0.0.1`. Enter the final API URL for the provider. The extension rejects redirects before sending a follow-up request. The provider may process or retain requests under its own terms. Users should not configure a provider they do not trust or submit content they are not authorized to process.
 

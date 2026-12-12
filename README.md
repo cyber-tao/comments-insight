@@ -91,7 +91,7 @@ The screenshots follow the discussion on YOUCAR’s Yangwang U9 Xtreme speed-tes
   - **Dynamic Visual Reports** (enabled by default): generates a visual HTML dashboard through a second model call, strips scripts, forms, frames, event handlers, and external URLs, then renders the static result in a network-blocked sandbox.
   - The default analysis and report prompts follow the selected language. You can edit either template or reset it to the default.
 - 🧩 **Scraper Config**:
-  - Automatically generate/edit/import/export per-site configs.
+  - Add, edit, import or export site rules. Choose **Generate Config** to ask your model for a new rule.
   - Visual selector validation and caching for performance.
   - **Scheduled Rule Update Checks**: Periodically checks GitHub (`default_rules.json`) for updates (enabled by default every 24 hours; configurable or toggleable in Options) and alerts via toolbar badge, Popup banner, Options tab badge/banner, and desktop notifications with direct diff-preview sync.
 - 🗂️ **History & Logs**:
@@ -105,7 +105,7 @@ The screenshots follow the discussion on YOUCAR’s Yangwang U9 Xtreme speed-tes
 
 ## 🔑 API Key Security Note
 
-API keys are encrypted in local extension storage. The same browser profile holds the encryption material, so anyone with access to that profile can potentially recover the key. Settings exports omit the key. Importing a different API endpoint without a new key clears the stored credential.
+API keys are encrypted in local extension storage. The same browser profile holds the encryption material, so anyone with access to that profile can potentially recover the key. Settings exports omit the key. Switching to a different endpoint in Options or an import clears the previous key and model. You can supply new values for the new endpoint. Changing only the protocol or using an equivalent URL keeps the same settings.
 
 The extension sends credentials and any data needed for the requested AI operation directly to your configured endpoint. Remote endpoints require HTTPS. Loopback development endpoints can use HTTP. Enter the final API URL because the extension rejects redirects. [Privacy Policy](PRIVACY.md)
 
@@ -128,9 +128,9 @@ src/
     storage/             # Dexie/chrome.storage stores + DataMigrator
   content/               # Content Scripts
     handlers/            # Message handlers: extraction, config-generation, dom, tools
-    prompts.ts           # Extraction/config prompts bundled into the content chunk
-    strategies/          # AIStrategy, ConfiguredStrategy, AIConfigGenerator
-    utils/               # Chunker, abort, selector-rule, text-extract (emoji restoration)
+    prompts.ts           # Rule generation prompts bundled into the content chunk
+    strategies/          # ConfiguredStrategy and AIConfigGenerator
+    utils/               # abort, selector-rule, text-extract (emoji restoration)
   popup/                 # Extension popup UI
   options/               # Options page: settings & scraper configs
   history/               # History page: browsing & re-analysis
@@ -174,7 +174,7 @@ bun install --frozen-lockfile
 bun run build
 ```
 
-At `chrome://extensions`, enable **Developer mode** and select `dist` using **Load unpacked**. For live development, use `bun run dev`.
+At `chrome://extensions`, enable **Developer mode** and select `dist` using **Load unpacked**. For live development, use `bun run dev`. It also rebuilds the standalone content script when its dependencies change. Reload pages that already have the script injected before trying a change.
 
 ## 🧭 Usage
 
@@ -192,16 +192,16 @@ The extension keeps one active configuration. Existing configurations retain Cha
 ### Using the Extension
 
 1. Open a post or video with comments and click the extension icon.
-2. Select **Extract Comments** when a rule is available. If the popup offers **Generate Config**, generate a rule with your AI service and then run extraction.
+2. Select **Extract Comments** to use a built-in or custom rule locally. If there is no matching rule, add or import one in Options, or choose **Generate Config** to send the hostname and a filtered sample of the page structure to your AI service. After saving a rule, select **Extract Comments**. A missing or unreadable rule stops extraction. Optional timestamp normalization uses AI separately. If the background worker restarts during generation and can no longer verify the original rule version, generate the rule again.
 3. After extraction finishes, select **View Comments** to see the saved discussion. With an AI service configured, select **Analyze Comments** to generate a report.
-4. Open **View History** to find saved results. Export comments as CSV, analysis as Markdown, and visual reports as HTML.
+4. Open **View History** to find saved results. The extension keeps the latest 200 records. If extraction finds no comments, retry after the page has loaded or check the rule. Search counts matching replies and expands their parent threads. Export comments as CSV, analysis as Markdown, and visual reports as HTML.
 
 ## ⚙️ Configuration
 
 - **AI Model.** Configure the provider, protocol, endpoint, model ID, context window, and output token limit to match the service you use.
-- **DOM Analysis**: Configure advanced parameters like `initialDepth`, `expandDepth`, and `maxDepth` for complex pages.
+- **DOM analysis.** `maxDepth` controls how deeply AI rule generation examines page structure. Older depth settings remain readable in imported configurations.
 - **Prompts**: Customize labels/placeholders like `{comments_data}`, `{post_content}`, etc.
-- **Crawling Config Updates**: Toggle automatic checks, set the check interval (12h / 24h / 7d), check manually, and preview/sync remote rule diffs in **Options → Crawling Configurations**.
+- **Crawling Config Updates**: Toggle automatic checks, set the check interval (12h / 24h / 7d), check manually, and preview changes in **Options → Crawling Configurations**. Sync keeps disabled built-in rules disabled. If older validation indicators cannot be tied to the current rule version, they reappear after validation. If another page changes a rule, compare the draft with the latest version before saving.
 - **Developer Mode**: Enable in Settings to see "View AI Logs" and selector testing tools.
 
 ## 🧰 Tech Stack

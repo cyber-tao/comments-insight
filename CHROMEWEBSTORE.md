@@ -1,6 +1,6 @@
 # Chrome Web Store Listing — Comments Insight
 
-> Last Updated: 2026-12-05
+> Last Updated: 2026-12-12
 
 ## Store Listing
 
@@ -22,7 +22,7 @@ What does your audience care about most? Which questions come up again and again
 💬 Collect Discussions
 Extract comments and multi-level replies on supported post pages. Built-in rules scroll to load comments and expand replies on applicable pages.
 
-Includes built-in comment extraction rules for several major platforms. You can also add or edit extraction rules in the extension settings to collect comments on additional platforms and adapt to different page layouts.
+Rules extract comments locally. Add or import a rule in Options, or choose Generate Config to send the hostname and filtered page structure to your AI service. Once saved, the rule can be reused. If a rule is missing or unreadable, extraction stops.
 
 ✦ Analyze Topics and Sentiment
 Summarize recurring questions, audience feedback, and overall sentiment, pairing top-liked comments with representative replies for context. Customize prompts to organize the analysis around the questions you care about.
@@ -59,7 +59,7 @@ https://github.com/cyber-tao/comments-insight
 💬 采集讨论
 在受支持的帖子页面提取评论和多层回复。内置规则可在适用的页面滚动加载并展开回复。
 
-内置适用于多个主流平台的评论提取规则。你可以在扩展设置中自行添加或编辑提取规则，采集更多平台上的评论，也能适配不同的页面布局。
+扩展使用站点规则在本地提取评论。你可以自行添加或导入规则，也可以点击「生成配置」，让 AI 根据主机名和筛选后的页面结构生成可复用的规则。规则缺失或读取失败时会停止提取。
 
 ✦ 分析话题和情绪
 归纳重复出现的问题、受众反馈和整体情绪，结合高赞评论与代表性回复了解讨论背景。自定义提示词，按你关心的问题组织分析。
@@ -316,7 +316,7 @@ English
 
 ### Screenshot Notes
 
-- Generate localized screenshots via `bun run build && bun scripts/capture-store-ui.js && bun scripts/capture-store-screenshots.js` (outputs under `build/store-assets/v<version>/`, with `en-US` and `zh-CN` previews tracked under `images/screenshots/`).
+- Maintainer-only workflow using local scripts excluded from a clean checkout. Generate localized screenshots via `bun run build && bun scripts/capture-store-ui.js && bun scripts/capture-store-screenshots.js` (outputs under `build/store-assets/v<version>/`, with `en-US` and `zh-CN` previews tracked under `images/screenshots/`).
 - Screenshots demonstrate light and dark themes using anonymized paraphrases from YOUCAR's Yangwang U9 Xtreme speed-test discussion, showing popup collection, comment tree browsing, Markdown analysis, and HTML dashboard export.
 
 ## Permissions Justification
@@ -337,19 +337,21 @@ English
 
 **Does the extension collect user data?** Yes (Chrome Web Store policy treats local processing and storage as handling user data).
 
-| Data Type                    | Collected?                                                        | Transmitted Off-Device?                                               | Purpose                                                  | Shared with Third Parties?            |
-| ---------------------------- | ----------------------------------------------------------------- | --------------------------------------------------------------------- | -------------------------------------------------------- | ------------------------------------- |
-| Personally identifiable info | Yes (usernames/display names inside extracted comments)           | Only when the user runs AI analysis/reports                           | Core extraction, display, and user-requested AI analysis | Only to the user-selected AI endpoint |
-| Health info                  | No                                                                | No                                                                    | N/A                                                      | No                                    |
-| Financial info               | No                                                                | No                                                                    | N/A                                                      | No                                    |
-| Authentication info          | Yes (user-supplied AI API key stored locally encrypted)           | Only to the user-selected AI endpoint                                 | Authenticating user-configured AI API requests           | Only to the user-selected AI endpoint |
-| Personal communications      | No                                                                | No                                                                    | N/A                                                      | No                                    |
-| Location                     | No                                                                | No                                                                    | N/A                                                      | No                                    |
-| Web history                  | Yes (URL, domain, and title of pages where user runs extraction)  | URL/metadata sent only if included in user-requested AI analysis      | History indexing, rule matching, and AI context          | Only to the user-selected AI endpoint |
-| User activity                | No developer telemetry; local task/token usage counters only      | No                                                                    | Displaying local token usage statistics                  | No                                    |
-| Website content              | Yes (post text, comments, replies, simplified DOM on user action) | Only when the user invokes AI rule discovery, extraction, or analysis | Comment extraction, rule discovery, and AI summarization | Only to the user-selected AI endpoint |
+| Data Type                    | Collected?                                                        | Transmitted Off-Device?                                                                                     | Purpose                                                  | Shared with Third Parties?            |
+| ---------------------------- | ----------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- | -------------------------------------------------------- | ------------------------------------- |
+| Personally identifiable info | Yes (usernames/display names inside extracted comments)           | Authors in analysis or visual reports and possible site-specific identifiers in user-requested rule samples | Core extraction, display, and user-requested AI analysis | Only to the user-selected AI endpoint |
+| Health info                  | No                                                                | No                                                                                                          | N/A                                                      | No                                    |
+| Financial info               | No                                                                | No                                                                                                          | N/A                                                      | No                                    |
+| Authentication info          | Yes (user-supplied AI API key stored locally encrypted)           | Only to the user-selected AI endpoint                                                                       | Authenticating user-configured AI API requests           | Only to the user-selected AI endpoint |
+| Personal communications      | No                                                                | No                                                                                                          | N/A                                                      | No                                    |
+| Location                     | No                                                                | No                                                                                                          | N/A                                                      | No                                    |
+| Web history                  | Yes (URL, domain, and title of pages where user runs extraction)  | Hostname during rule generation. Post URL and metadata may be sent for analysis and visual reports          | History indexing, rule matching, and AI context          | Only to the user-selected AI endpoint |
+| User activity                | No developer telemetry; local task/token usage counters only      | No                                                                                                          | Displaying local token usage statistics                  | No                                    |
+| Website content              | Yes (post text, comments, replies, simplified DOM on user action) | Filtered rule samples, optional timestamp normalization, analysis and visual reports                        | Comment extraction, rule discovery, and AI summarization | Only to the user-selected AI endpoint |
 
 Note: Periodic (enabled by default every 24 hours, toggleable in Options) and manual crawling-rule checks fetch public rules from GitHub (`raw.githubusercontent.com`) without attaching AI credentials, extracted comments, or stored reports.
+
+Rule-based extraction runs locally. Rule generation sends the hostname and a filtered structural sample. Optional timestamp normalization sends time values, positions and reference time. Visual reports may include up to ten top-level comments and their replies. Endpoint changes clear the previous key and model. History keeps the latest 200 records. Each log category keeps up to 100 entries, with an additional 200,000-character serialized limit on AI logs.
 
 ### Data Use Certification
 

@@ -37,8 +37,8 @@ The suite starts a local HTTP page containing a fixed comment fixture, creates a
 5. Logs and Popup render without page errors; a real background diagnostic is persisted through the local writer, and clearing indexed/orphaned logs preserves settings, token usage, and the log-level setting;
 6. the sandbox renders safe static report content while removing scripts, event handlers, external image URLs, and frames;
 7. a real `START_EXTRACTION` request creates a `TaskManager` task, dispatches `RUN_EXTRACTION` to the content script on a strict-CSP fixture after same-document navigation, expands a reply through the bundled YouTube rules, and persists a readable history record;
-8. local mock Chat Completions, Responses, and Anthropic Messages servers exercise model discovery, connection testing, and analysis persistence through the production message handlers, including Anthropic model pagination and rejection of incomplete Responses output or malformed Chat Completions data without retries or partial report persistence;
-9. the AI settings UI applies all five provider presets, clears credentials and models on endpoint changes, switches protocols, and accepts a manually entered model after fetching the available models;
+8. local Chat Completions, Responses and Anthropic Messages fixtures exercise model discovery, pagination, connection testing and analysis persistence. The suite checks lightweight history summaries, reanalysis by history ID and rejection of malformed or incomplete streams without retries or partial reports.
+9. the AI settings UI applies all five provider presets, clears credentials and models on endpoint changes, checks that a second loopback service receives no old credentials during discovery, switches protocols, and accepts a manually entered model after fetching the available models;
 10. AI requests reject 307/308 redirects without forwarding the body to the second origin, and gateway credential echoes are redacted from returned errors and persisted logs;
 11. cold browser restarts restore each of the eight saved languages and display its localized Options page title.
 
@@ -65,7 +65,7 @@ CI runs the suite in its default headful mode to exercise a normal browser sessi
 
 `scripts/test-youtube.js` exercises the unpacked extension against a configurable public page. An extension control page sends `START_EXTRACTION`, waits for the background task, and reads the persisted result through `GET_HISTORY_BY_URL`, using the same production message flow as the deterministic suite.
 
-This test can invoke a real AI provider and is intentionally not part of CI.
+The optional test requires a matching bundled rule. It keeps the bundled rules when preloading AI configuration, timeouts, normalization and reply limits. Missing rules stop the test before extraction. It is outside CI and can invoke a real AI provider when timestamp normalization is enabled.
 
 ### Environment variables
 
@@ -87,7 +87,7 @@ COMMENTS_INSIGHT_VIDEO_URL=https://www.youtube.com/watch?v=... \
 bun scripts/test-youtube.js
 ```
 
-Keep the settings file outside version control. The test sends relevant page data and credentials to the configured AI endpoint and prints extraction diagnostics, including a sample comment, to the local terminal. Do not use sensitive pages or credentials that are not intended for that provider.
+Keep the settings file outside version control. If enabled, timestamp normalization sends time values, their positions, the reference time and configured credentials to the AI endpoint. The test prints extraction diagnostics, including a sample comment, to the local terminal. Do not use sensitive pages or credentials that are not intended for that provider.
 
 No webpage-to-content-script test hook is exposed; both browser scripts enter through the validated extension message boundary.
 
