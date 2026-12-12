@@ -36,6 +36,7 @@ vi.mock('react-i18next', () => ({
           String(options?.[name] ?? ''),
         );
       }
+      if (key === 'history.recordCount') return 'records:' + options?.total;
       if (key === 'history.commentsWithCount' && options?.count !== undefined) {
         return `count:${String(options.count)}`;
       }
@@ -185,7 +186,7 @@ describe('HistorySidebar', () => {
     const nextUpdater = onHistoryPageChange.mock.calls[1][0] as (current: number) => number;
     expect(nextUpdater(2)).toBe(3);
 
-    expect(screen.getByText('count:47')).toBeTruthy();
+    expect(screen.getByText('records:47')).toBeTruthy();
     expect(screen.getAllByText('2 / 3')).toHaveLength(2);
   });
 
@@ -774,7 +775,10 @@ describe('CommentTree', () => {
       });
     const root = buildChain(0, 11);
 
-    render(<CommentTree comments={[root]} />);
+    const { rerender } = render(<CommentTree key="search" expandMatches comments={[root]} />);
+    expect(screen.getByText('content-lvl-11')).toBeTruthy();
+    rerender(<CommentTree key="browse" comments={[root]} />);
+    expect(screen.queryByText('content-lvl-11')).toBeNull();
 
     // Root button reports all 11 descendant replies, not just 1 direct reply
     expect(screen.getByText('replies:11')).toBeTruthy();

@@ -331,9 +331,83 @@ describe('PageStatus', () => {
     expect(screen.getByText('example.com')).toBeTruthy();
     expect(screen.getByText('popup.analyzed')).toBeTruthy();
     expect(screen.getByText('42')).toBeTruthy();
-    expect(screen.getByText('2popup.minutesAgo')).toBeTruthy();
-    expect(screen.getByText('2popup.hoursAgo')).toBeTruthy();
+    expect(screen.getByText('2 minutes ago')).toBeTruthy();
+    expect(screen.getByText('2 hours ago')).toBeTruthy();
   });
+});
+
+it('opens AI setup for AI-only actions and leaves rule extraction available', () => {
+  const actions = {
+    onConfigureAI: vi.fn(),
+    onExtract: vi.fn(),
+    onAnalyze: vi.fn(),
+    onGenerateConfig: vi.fn(),
+    onCancel: vi.fn(),
+    onOpenHistory: vi.fn(),
+  };
+  const pageInfo = { url: 'https://example.com', title: 'Example', domain: 'example.com' };
+  const { rerender } = render(
+    <ActionButtons
+      {...actions}
+      pageInfo={pageInfo}
+      pageStatus={{ extracted: false, analyzed: false, hasConfig: false }}
+      currentTask={null}
+    />,
+  );
+  fireEvent.click(screen.getByText('popup.configureAI'));
+  expect(actions.onConfigureAI).toHaveBeenCalledOnce();
+  expect(actions.onGenerateConfig).not.toHaveBeenCalled();
+  rerender(
+    <ActionButtons
+      {...actions}
+      pageInfo={pageInfo}
+      pageStatus={{ extracted: false, analyzed: false, hasConfig: true }}
+      currentTask={null}
+    />,
+  );
+  fireEvent.click(screen.getByText('popup.extractComments'));
+  expect(actions.onExtract).toHaveBeenCalledOnce();
+});
+
+it('offers a retry when rule lookup fails and refuses empty analysis', () => {
+  const actions = {
+    onRetry: vi.fn(),
+    onExtract: vi.fn(),
+    onAnalyze: vi.fn(),
+    onGenerateConfig: vi.fn(),
+    onCancel: vi.fn(),
+    onOpenHistory: vi.fn(),
+  };
+  const pageInfo = { url: 'https://example.com', title: 'Example', domain: 'example.com' };
+  const { rerender } = render(
+    <ActionButtons
+      {...actions}
+      pageInfo={pageInfo}
+      pageStatus={{ extracted: false, analyzed: false }}
+      currentTask={null}
+    />,
+  );
+  fireEvent.click(screen.getByText('history.retryLoad'));
+  expect(actions.onRetry).toHaveBeenCalledOnce();
+  expect(actions.onGenerateConfig).not.toHaveBeenCalled();
+  rerender(
+    <ActionButtons
+      {...actions}
+      pageInfo={pageInfo}
+      pageStatus={{
+        extracted: true,
+        hasConfig: true,
+        historyId: 'empty',
+        commentsCount: 0,
+        analyzed: false,
+      }}
+      currentTask={null}
+    />,
+  );
+  fireEvent.click(screen.getByText('popup.analyzeComments'));
+  expect(actions.onAnalyze).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByText('popup.reextract'));
+  expect(actions.onExtract).toHaveBeenCalledOnce();
 });
 
 describe('Header', () => {

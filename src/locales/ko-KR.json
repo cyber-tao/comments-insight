@@ -34,9 +34,6 @@
     "commentsCount": "댓글",
     "invalidPage": "지원하지 않는 페이지",
     "justNow": "방금",
-    "minutesAgo": "분 전",
-    "hoursAgo": "시간 전",
-    "daysAgo": "일 전",
     "extracting": "댓글 추출 중...",
     "analyzing": "댓글 분석 중...",
     "analysisStartFailed": "분석을 시작하지 못했습니다. {{error}}",
@@ -85,7 +82,10 @@
     "configStartFailed": "규칙 생성을 시작할 수 없습니다: {{error}}",
     "configUpdateAvailable": "추출 규칙 업데이트가 있습니다({{count}}개)",
     "reviewConfigUpdates": "확인",
-    "dismissConfigUpdate": "업데이트 알림 닫기"
+    "dismissConfigUpdate": "업데이트 알림 닫기",
+    "cancelFailed": "취소하지 못했습니다. 작업 상태를 확인하세요.",
+    "reextract": "댓글 다시 추출",
+    "configureAI": "AI 서비스 설정"
   },
   "options": {
     "title": "설정",
@@ -320,8 +320,8 @@
     "sortByReplies": "답글 수",
     "searchComments": "🔍 댓글, 사용자 이름 검색...",
     "searchResults": "전체 {{total}}개 중 댓글 {{count}}개를 찾았습니다",
-    "commentsPerPage": "페이지당 개수",
-    "showingComments": "전체 {{total}}개 중 {{start}}~{{end}} 표시",
+    "commentsPerPage": "페이지당 스레드",
+    "showingComments": "스레드 {{start}}–{{end}} / {{total}}",
     "noCommentsFound": "일치하는 댓글이 없습니다",
     "noComments": "아직 댓글이 없습니다",
     "commentsWithCount": "댓글 {{count}}개",
@@ -338,7 +338,12 @@
     "deleteFailed": "기록을 삭제하지 못했습니다. 원래 기록은 유지됩니다.",
     "clearFailed": "기록을 비우지 못했습니다. 원래 기록은 유지됩니다.",
     "retryLoad": "다시 불러오기",
-    "retryOperation": "작업 다시 시도"
+    "retryOperation": "작업 다시 시도",
+    "refreshFailed": "보고서가 저장되었습니다. 새로 고침에 실패해 이전 내용이 표시됩니다.",
+    "partialReport": "분석은 저장되었으나 시각화 보고서를 생성하지 못했습니다.",
+    "busyElsewhere": "다른 기록의 보고서를 생성하고 있습니다. 잠시 기다려 주세요.",
+    "retention": "최근 기록 {{limit}}개 보관",
+    "recordCount": "기록 {{total}}개"
   },
   "task": {
     "cancel": "취소"
@@ -380,7 +385,11 @@
     "noResponse": "응답 없음",
     "copyPrompt": "프롬프트 복사",
     "copyResponse": "응답 복사",
-    "copyLog": "로그 복사"
+    "copyLog": "로그 복사",
+    "loadFailed": "로그를 불러오지 못했습니다.",
+    "refreshFailed": "새로 고침에 실패해 이전 로그를 표시합니다.",
+    "exportFailed": "로그를 내보내지 못했습니다. 다시 시도하세요.",
+    "retry": "다시 시도"
   },
   "errors": {
     "networkError": "네트워크에 연결할 수 없습니다. 인터넷 연결을 확인하고 다시 시도하세요.",

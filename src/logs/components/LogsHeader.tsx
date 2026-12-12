@@ -3,6 +3,9 @@ import { useTranslation } from 'react-i18next';
 import { RefreshIcon, TrashIcon, UploadIcon } from '@/components/Icons';
 
 interface LogsHeaderProps {
+  writing: boolean;
+  hasLoaded: boolean;
+  canExport: boolean;
   onRefresh: () => void;
   onExport: () => void;
   onClearAll: () => void;
@@ -11,6 +14,9 @@ interface LogsHeaderProps {
 }
 
 export const LogsHeader: React.FC<LogsHeaderProps> = ({
+  writing,
+  hasLoaded,
+  canExport,
   onRefresh,
   onExport,
   onClearAll,
@@ -32,15 +38,30 @@ export const LogsHeader: React.FC<LogsHeaderProps> = ({
             aria-label={t('logs.searchAria')}
           />
         </div>
-        <button type="button" className="theme-button-secondary log-btn" onClick={onRefresh}>
+        <button
+          type="button"
+          className="theme-button-secondary log-btn"
+          disabled={writing}
+          onClick={onRefresh}
+        >
           <RefreshIcon size={14} />
           <span>{t('logs.refresh')}</span>
         </button>
-        <button type="button" className="theme-button-primary log-btn" onClick={onExport}>
+        <button
+          type="button"
+          className="theme-button-primary log-btn"
+          disabled={writing || !canExport}
+          onClick={onExport}
+        >
           <UploadIcon size={14} />
           <span>{t('logs.export')}</span>
         </button>
-        <button type="button" className="theme-button-danger log-btn" onClick={onClearAll}>
+        <button
+          type="button"
+          className="theme-button-danger log-btn"
+          disabled={writing || !hasLoaded}
+          onClick={onClearAll}
+        >
           <TrashIcon size={14} />
           <span>{t('logs.clearAll')}</span>
         </button>

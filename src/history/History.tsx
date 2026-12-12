@@ -31,7 +31,6 @@ const History: React.FC = () => {
       new URLSearchParams(window.location.search).get('fullscreen') === 'true',
   );
   const listContainerRef = useRef<HTMLDivElement | null>(null);
-  const resetListScroll = useCallback(() => {}, []);
 
   const themeState = useTheme();
   const resolvedTheme = themeState?.resolvedTheme;
@@ -67,6 +66,7 @@ const History: React.FC = () => {
     failedOperation,
     operationPending,
     retryLoadHistory,
+    retryDetail,
     retryHistoryOperation,
     searchQuery,
     selectedHistoryId,
@@ -78,11 +78,14 @@ const History: React.FC = () => {
     setSelectedItem,
   } = useHistoryData({
     listContainerRef,
-    onResetListScroll: resetListScroll,
     onSelectViewMode: setViewMode,
   });
 
   const {
+    busyElsewhere,
+    refreshFailed,
+    retryRefresh,
+    partialReport,
     handleReanalyze,
     isReanalyzing,
     reanalyzeError,
@@ -130,8 +133,9 @@ const History: React.FC = () => {
     [sortBy],
   );
 
-  const filterComments = useCallback((comments: Comment[], searchTerm: string): Comment[] => {
-    if (!searchTerm) return comments;
+  const filterComments = useCallback((comments: Comment[], searchTerm: string) => {
+    if (!searchTerm) return { items: comments, matchedCount: 0 };
+    let matchedCount = 0;
 
     const searchLower = searchTerm.toLowerCase();
 
@@ -144,18 +148,19 @@ const History: React.FC = () => {
           comment.content.toLowerCase().includes(searchLower) ||
           (commentTimestamp && commentTimestamp.toLowerCase().includes(searchLower));
 
+        if (commentMatches) matchedCount++;
         if (commentMatches || replies.length > 0) {
           matches.push({ ...comment, replies });
         }
         return matches;
       }, []);
 
-    return filterRecursive(comments);
+    return { items: filterRecursive(comments), matchedCount };
   }, []);
 
-  const processedComments = React.useMemo(() => {
+  const { processedComments, matchedCount } = React.useMemo(() => {
     const filtered = filterComments(selectedItem?.comments || [], commentSearchTerm);
-    return sortComments(filtered);
+    return { processedComments: sortComments(filtered.items), matchedCount: filtered.matchedCount };
   }, [selectedItem, commentSearchTerm, sortComments, filterComments]);
 
   const paginatedComments = React.useMemo(() => {
@@ -189,103 +194,105 @@ const History: React.FC = () => {
     setIsFullscreen(false);
   }, []);
 
-  if (isFullscreen) {
-    return (
-      <div
-        className="flex h-screen w-screen flex-col overflow-hidden"
-        style={{ backgroundColor: 'var(--bg-secondary)' }}
-      >
-        <HistoryDetailPanel
-          selectedItem={selectedItem}
-          selectedItemError={selectedItemError}
-          selectedItemLoading={selectedItemLoading}
-          viewMode={viewMode}
-          isFullscreen={isFullscreen}
-          onExitFullscreen={handleExitFullscreen}
-          resolvedTheme={resolvedTheme}
-          exportPostContentInMarkdown={exportPostContentInMarkdown}
-          commentSearchTerm={commentSearchTerm}
-          sortBy={sortBy}
-          commentsPerPage={commentsPerPage}
-          currentPage={currentPage}
-          totalComments={totalComments}
-          totalPages={totalPages}
-          paginatedComments={paginatedComments}
-          isReanalyzing={isReanalyzing}
-          reanalyzeError={reanalyzeError}
-          reanalyzeDetailedProgress={reanalyzeDetailedProgress}
-          reanalyzeMessage={reanalyzeMessage}
-          reanalyzeProgress={reanalyzeProgress}
-          reanalyzeTaskId={reanalyzeTaskId}
-          reanalyzingHistoryId={reanalyzingHistoryId}
-          isGeneratingDynamic={isGeneratingDynamic}
-          generateDynamicError={generateDynamicError}
-          onViewModeChange={setViewMode}
-          onReanalyze={() => {
-            void handleReanalyze();
-          }}
-          onGenerateDynamicReport={() => {
-            void handleGenerateDynamicReport();
-          }}
-          onCommentSearchTermChange={setCommentSearchTerm}
-          onSortByChange={setSortBy}
-          onCommentsPerPageChange={(value) => {
-            setCommentsPerPage(value);
-            setCurrentPage(1);
-          }}
-          onCurrentPageChange={setCurrentPage}
-          formatDate={formatDate}
-        />
-        <ConfirmHost />
-      </div>
-    );
-  }
+  const changeView = (tab: typeof viewMode) => {
+    setViewMode(tab);
+    const url = new URL(window.location.href);
+    url.searchParams.set('tab', tab);
+    window.history.replaceState({}, '', url.toString());
+  };
+  const showExit =
+    isFullscreen && (viewMode !== 'dynamic' || !selectedItem?.analysis?.dynamicHtml?.trim());
 
   return (
     <div className="flex h-screen" style={{ backgroundColor: 'var(--bg-secondary)' }}>
-      <HistorySidebar
-        history={history}
-        historyPage={historyPage}
-        historyTotal={historyTotal}
-        historyTotalPages={historyTotalPages}
-        loading={loading}
-        loadError={loadError}
-        operationError={failedOperation?.kind}
-        operationPending={operationPending}
-        onRetryLoad={() => void retryLoadHistory()}
-        onRetryOperation={() => void retryHistoryOperation()}
-        searchQuery={searchQuery}
-        selectedHistoryId={selectedHistoryId}
-        listContainerRef={listContainerRef}
-        onSearchQueryChange={setSearchQuery}
-        onSearch={handleSearch}
-        onSelectHistoryItem={(item) => {
-          void handleSelectHistoryItem(item);
-        }}
-        onDeleteHistoryItem={(id) => {
-          void (async () => {
-            const ok = await confirm({
-              message: t('history.deleteConfirm'),
-              destructive: true,
-            });
-            await handleDelete(id, ok);
-          })();
-        }}
-        onClearAll={() => {
-          void (async () => {
-            const ok = await confirm({
-              message: t('history.clearAllConfirm'),
-              destructive: true,
-            });
-            await handleClearAll(ok);
-          })();
-        }}
-        onHistoryPageChange={setHistoryPage}
-        formatDate={formatDate}
-      />
+      {!isFullscreen && (
+        <HistorySidebar
+          history={history}
+          historyPage={historyPage}
+          historyTotal={historyTotal}
+          historyTotalPages={historyTotalPages}
+          loading={loading}
+          loadError={loadError}
+          operationError={failedOperation?.kind}
+          operationPending={operationPending}
+          onRetryLoad={() => void retryLoadHistory()}
+          onRetryOperation={() => void retryHistoryOperation()}
+          searchQuery={searchQuery}
+          selectedHistoryId={selectedHistoryId}
+          listContainerRef={listContainerRef}
+          onSearchQueryChange={setSearchQuery}
+          onSearch={handleSearch}
+          onSelectHistoryItem={(item) => {
+            void handleSelectHistoryItem(item);
+          }}
+          onDeleteHistoryItem={(id) => {
+            void (async () => {
+              const ok = await confirm({
+                message: t('history.deleteConfirm'),
+                destructive: true,
+              });
+              await handleDelete(id, ok);
+            })();
+          }}
+          onClearAll={() => {
+            void (async () => {
+              const ok = await confirm({
+                message: t('history.clearAllConfirm'),
+                destructive: true,
+              });
+              await handleClearAll(ok);
+            })();
+          }}
+          onHistoryPageChange={setHistoryPage}
+          formatDate={formatDate}
+        />
+      )}
 
       <main className="flex-1 flex flex-col min-w-0">
+        {showExit && (
+          <button
+            className="theme-button-secondary self-start px-3 py-2 m-3 text-sm"
+            onClick={handleExitFullscreen}
+          >
+            {t('history.backToHistory')}
+          </button>
+        )}
+        {selectedItemError && selectedHistoryId && (
+          <button
+            className="theme-button-secondary self-start px-3 py-2 m-3 text-sm"
+            onClick={() => void retryDetail()}
+          >
+            {t('history.retryLoad')}
+          </button>
+        )}
+        {refreshFailed && (
+          <div
+            role="alert"
+            className="flex items-center justify-between gap-3 px-5 py-3 text-sm"
+            style={{ color: 'var(--accent-danger)' }}
+          >
+            {t('history.refreshFailed')}
+            <button
+              className="theme-button-secondary px-3 py-2 shrink-0"
+              onClick={() => void retryRefresh()}
+            >
+              {t('history.retryLoad')}
+            </button>
+          </div>
+        )}
+        {!refreshFailed && partialReport && (
+          <div role="status" className="px-5 py-3 text-sm">
+            {t('history.partialReport')}
+          </div>
+        )}
+        {busyElsewhere && (
+          <div role="status" className="px-5 py-3 text-sm">
+            {t('history.busyElsewhere')}
+          </div>
+        )}
         <HistoryDetailPanel
+          matchedCount={matchedCount}
+          busyElsewhere={busyElsewhere || refreshFailed}
           selectedItem={selectedItem}
           selectedItemError={selectedItemError}
           selectedItemLoading={selectedItemLoading}
@@ -310,7 +317,7 @@ const History: React.FC = () => {
           reanalyzingHistoryId={reanalyzingHistoryId}
           isGeneratingDynamic={isGeneratingDynamic}
           generateDynamicError={generateDynamicError}
-          onViewModeChange={setViewMode}
+          onViewModeChange={changeView}
           onReanalyze={() => {
             void handleReanalyze();
           }}

@@ -34,9 +34,6 @@
     "commentsCount": "Comentarios",
     "invalidPage": "Página inválida",
     "justNow": "Ahora mismo",
-    "minutesAgo": " min",
-    "hoursAgo": " horas",
-    "daysAgo": " días",
     "extracting": "Extrayendo comentarios...",
     "analyzing": "Analizando comentarios...",
     "analysisStartFailed": "Error al iniciar el análisis: {{error}}",
@@ -85,7 +82,10 @@
     "configStartFailed": "No se pudo iniciar la generación de reglas: {{error}}",
     "configUpdateAvailable": "Actualizaciones de reglas disponibles ({{count}})",
     "reviewConfigUpdates": "Revisar",
-    "dismissConfigUpdate": "Descartar aviso de actualización"
+    "dismissConfigUpdate": "Descartar aviso de actualización",
+    "cancelFailed": "No se pudo cancelar. Comprueba el estado de la tarea.",
+    "reextract": "Volver a extraer",
+    "configureAI": "Configurar servicio de IA"
   },
   "options": {
     "title": "Configuración",
@@ -320,8 +320,8 @@
     "sortByReplies": "Respuestas",
     "searchComments": "🔍 Buscar comentarios, usuarios...",
     "searchResults": "{{count}} / {{total}} comentarios encontrados",
-    "commentsPerPage": "Por página",
-    "showingComments": "Mostrando {{start}}-{{end}} / {{total}}",
+    "commentsPerPage": "Hilos por página",
+    "showingComments": "Hilos {{start}}–{{end}} de {{total}}",
     "noCommentsFound": "No se encontraron comentarios coincidentes",
     "noComments": "Sin comentarios aún",
     "commentsWithCount": "{{count}} comentarios",
@@ -338,7 +338,12 @@
     "deleteFailed": "No se pudo eliminar este registro. Se ha conservado.",
     "clearFailed": "No se pudo vaciar el historial. Se han conservado los registros.",
     "retryLoad": "Volver a cargar",
-    "retryOperation": "Reintentar operación"
+    "retryOperation": "Reintentar operación",
+    "refreshFailed": "Informe guardado. No se pudo actualizar la vista y se muestra la versión anterior.",
+    "partialReport": "Análisis guardado. No se pudo generar el informe visual.",
+    "busyElsewhere": "Se está generando el informe de otro registro. Espera a que termine.",
+    "retention": "Se conservan los últimos {{limit}} registros",
+    "recordCount": "Registros: {{total}}"
   },
   "task": {
     "cancel": "Cancelar"
@@ -380,7 +385,11 @@
     "noResponse": "Sin respuesta",
     "copyPrompt": "Copiar instrucción",
     "copyResponse": "Copiar respuesta",
-    "copyLog": "Copiar registro"
+    "copyLog": "Copiar registro",
+    "loadFailed": "No se pudieron cargar los registros.",
+    "refreshFailed": "No se pudo actualizar. Se muestran los últimos registros cargados.",
+    "exportFailed": "No se pudieron exportar los registros. Inténtalo de nuevo.",
+    "retry": "Reintentar"
   },
   "errors": {
     "networkError": "La conexión de red falló. Por favor verifica tu conexión e inténtalo de nuevo.",

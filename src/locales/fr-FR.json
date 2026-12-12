@@ -34,9 +34,6 @@
     "commentsCount": "Commentaires",
     "invalidPage": "Page invalide",
     "justNow": "À l'instant",
-    "minutesAgo": " min",
-    "hoursAgo": " heures",
-    "daysAgo": " jours",
     "extracting": "Extraction des commentaires...",
     "analyzing": "Analyse des commentaires...",
     "analysisStartFailed": "Échec du démarrage de l'analyse : {{error}}",
@@ -85,7 +82,10 @@
     "configStartFailed": "Impossible de démarrer la génération des règles : {{error}}",
     "configUpdateAvailable": "Mises à jour des règles disponibles ({{count}})",
     "reviewConfigUpdates": "Examiner",
-    "dismissConfigUpdate": "Ignorer la notification de mise à jour"
+    "dismissConfigUpdate": "Ignorer la notification de mise à jour",
+    "cancelFailed": "Annulation impossible. Vérifiez l’état de la tâche.",
+    "reextract": "Extraire à nouveau",
+    "configureAI": "Configurer le service IA"
   },
   "options": {
     "title": "Paramètres",
@@ -320,8 +320,8 @@
     "sortByReplies": "Réponses",
     "searchComments": "🔍 Rechercher commentaires, utilisateurs...",
     "searchResults": "{{count}} / {{total}} commentaires trouvés",
-    "commentsPerPage": "Par page",
-    "showingComments": "Affichage {{start}}-{{end}} / {{total}}",
+    "commentsPerPage": "Fils par page",
+    "showingComments": "Fils {{start}}–{{end}} sur {{total}}",
     "noCommentsFound": "Aucun commentaire correspondant trouvé",
     "noComments": "Pas encore de commentaires",
     "commentsWithCount": "{{count}} commentaires",
@@ -338,7 +338,12 @@
     "deleteFailed": "Impossible de supprimer cet enregistrement. Il a été conservé.",
     "clearFailed": "Impossible de vider l’historique. Vos enregistrements ont été conservés.",
     "retryLoad": "Recharger",
-    "retryOperation": "Réessayer l’opération"
+    "retryOperation": "Réessayer l’opération",
+    "refreshFailed": "Rapport enregistré. Échec de l’actualisation, la version précédente reste affichée.",
+    "partialReport": "Analyse enregistrée. Impossible de générer le rapport visuel.",
+    "busyElsewhere": "Un autre rapport est en cours. Veuillez patienter.",
+    "retention": "Les {{limit}} derniers enregistrements sont conservés",
+    "recordCount": "Enregistrements : {{total}}"
   },
   "task": {
     "cancel": "Annuler"
@@ -380,7 +385,11 @@
     "noResponse": "Aucune réponse",
     "copyPrompt": "Copier l’invite",
     "copyResponse": "Copier la réponse",
-    "copyLog": "Copier le journal"
+    "copyLog": "Copier le journal",
+    "loadFailed": "Impossible de charger les journaux.",
+    "refreshFailed": "Échec de l’actualisation. Les derniers journaux chargés restent affichés.",
+    "exportFailed": "Impossible d’exporter les journaux. Réessayez.",
+    "retry": "Réessayer"
   },
   "errors": {
     "networkError": "La connexion réseau a échoué. Veuillez vérifier votre connexion et réessayer.",

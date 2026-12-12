@@ -34,9 +34,6 @@
     "commentsCount": "Comments",
     "invalidPage": "Invalid Page",
     "justNow": "Just now",
-    "minutesAgo": " min ago",
-    "hoursAgo": " hours ago",
-    "daysAgo": " days ago",
     "extracting": "Extracting comments...",
     "analyzing": "Analyzing comments...",
     "analysisStartFailed": "Failed to start analysis: {{error}}",
@@ -85,7 +82,10 @@
     "configStartFailed": "Failed to start configuration generation: {{error}}",
     "configUpdateAvailable": "Crawling rule updates available ({{count}})",
     "reviewConfigUpdates": "Review",
-    "dismissConfigUpdate": "Dismiss update notice"
+    "dismissConfigUpdate": "Dismiss update notice",
+    "cancelFailed": "Could not cancel. Check the task status.",
+    "reextract": "Extract again",
+    "configureAI": "Set up AI service"
   },
   "options": {
     "title": "Settings",
@@ -320,8 +320,8 @@
     "sortByReplies": "Replies",
     "searchComments": "🔍 Search comments, usernames...",
     "searchResults": "Found {{count}} / {{total}} comments",
-    "commentsPerPage": "Per page",
-    "showingComments": "Showing {{start}}-{{end}} / {{total}}",
+    "commentsPerPage": "Threads per page",
+    "showingComments": "Threads {{start}}–{{end}} of {{total}}",
     "noCommentsFound": "No matching comments found",
     "noComments": "No comments yet",
     "commentsWithCount": "{{count}} comments",
@@ -338,7 +338,12 @@
     "deleteFailed": "Could not delete this history record. It has been kept.",
     "clearFailed": "Could not clear history. Your records have been kept.",
     "retryLoad": "Retry loading",
-    "retryOperation": "Retry operation"
+    "retryOperation": "Retry operation",
+    "refreshFailed": "Report saved. Refresh failed, so the previous version is still shown.",
+    "partialReport": "Analysis saved. The visual report could not be generated.",
+    "busyElsewhere": "A report is running for another record. Please wait.",
+    "retention": "Keeps the latest {{limit}} records",
+    "recordCount": "Records: {{total}}"
   },
   "task": {
     "cancel": "Cancel"
@@ -380,7 +385,11 @@
     "noResponse": "No response",
     "copyPrompt": "Copy Prompt",
     "copyResponse": "Copy Response",
-    "copyLog": "Copy Log"
+    "copyLog": "Copy Log",
+    "loadFailed": "Could not load logs.",
+    "refreshFailed": "Refresh failed. Showing the last loaded logs.",
+    "exportFailed": "Could not export logs. Try again.",
+    "retry": "Retry"
   },
   "errors": {
     "networkError": "Network connection failed. Please check your internet connection and try again.",

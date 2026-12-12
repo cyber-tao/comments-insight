@@ -92,7 +92,6 @@ async function flushMount(): Promise<void> {
 function renderHistoryData() {
   const options = {
     listContainerRef: { current: document.createElement('div') },
-    onResetListScroll: vi.fn(),
     onSelectViewMode: vi.fn(),
   };
   return renderHook(() => useHistoryData(options));
@@ -140,13 +139,11 @@ describe('history hooks', () => {
     const listElement = document.createElement('div');
     listElement.scrollTop = 99;
     const listContainerRef = { current: listElement };
-    const onResetListScroll = vi.fn();
     const onSelectViewMode = vi.fn();
 
     const { result } = renderHook(() =>
       useHistoryData({
         listContainerRef,
-        onResetListScroll,
         onSelectViewMode,
       }),
     );
@@ -164,18 +161,16 @@ describe('history hooks', () => {
     );
     expect(extensionApiMock.getHistoryItem).toHaveBeenCalledWith(HISTORY_ID);
     expect(onSelectViewMode).toHaveBeenCalledWith('comments');
-    expect(onResetListScroll).toHaveBeenCalled();
     expect(listElement.scrollTop).toBe(0);
   });
 
   it('resets local state after clearing all history', async () => {
     const listContainerRef = { current: document.createElement('div') };
-    const onResetListScroll = vi.fn();
+    listContainerRef.current.scrollTop = 30;
 
     const { result } = renderHook(() =>
       useHistoryData({
         listContainerRef,
-        onResetListScroll,
         onSelectViewMode: vi.fn(),
       }),
     );
@@ -200,20 +195,18 @@ describe('history hooks', () => {
     expect(result.current.selectedHistoryId).toBeNull();
     expect(result.current.selectedItem).toBeNull();
     expect(result.current.selectedItemError).toBeNull();
-    expect(onResetListScroll).toHaveBeenCalledTimes(2);
+    expect(listContainerRef.current.scrollTop).toBe(0);
   });
 
   it('surfaces selected item load failures', async () => {
     extensionApiMock.getHistoryItem.mockResolvedValueOnce(null);
 
     const listContainerRef = { current: document.createElement('div') };
-    const onResetListScroll = vi.fn();
     const onSelectViewMode = vi.fn();
 
     const { result } = renderHook(() =>
       useHistoryData({
         listContainerRef,
-        onResetListScroll,
         onSelectViewMode,
       }),
     );
@@ -488,15 +481,8 @@ describe('history hooks', () => {
     });
 
     expect(extensionApiMock.startAnalysis).toHaveBeenCalledWith({
-      comments: initialItem.comments,
       historyId: HISTORY_ID,
-      metadata: {
-        platform: initialItem.platform,
-        url: initialItem.url,
-        title: initialItem.title,
-        videoTime: initialItem.videoTime,
-        postContent: initialItem.postContent,
-      },
+      metadata: { url: initialItem.url },
     });
     expect(result.current.isReanalyzing).toBe(true);
     expect(result.current.reanalyzeProgress).toBe(45);
@@ -512,6 +498,37 @@ describe('history hooks', () => {
     expect(result.current.reanalyzeTaskId).toBeNull();
     expect(result.current.reanalyzeProgress).toBeNull();
     expect(result.current.reanalyzeDetailedProgress).toBeNull();
+  });
+
+  it('keeps the visible report and retries only the read after a completed task', async () => {
+    extensionApiMock.getTaskStatus.mockResolvedValue({
+      status: 'completed',
+      dynamicReportFailed: true,
+    });
+    const initial = createHistoryItem(HISTORY_ID);
+    const fetchHistoryItemById = vi
+      .fn()
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({ ...initial, title: 'updated' });
+    const { result } = renderHook(() => {
+      const [selectedItem, setSelectedItem] = React.useState<HistoryItem | null>(initial);
+      return {
+        selectedItem,
+        ...useHistoryReanalyze({ selectedItem, fetchHistoryItemById, setSelectedItem }),
+      };
+    });
+    await act(async () => {
+      await result.current.handleReanalyze();
+    });
+    expect(result.current.selectedItem).toBe(initial);
+    expect(result.current.refreshFailed).toBe(true);
+    await act(async () => {
+      await result.current.retryRefresh();
+    });
+    expect(result.current.selectedItem?.title).toBe('updated');
+    expect(result.current.partialReport).toBe(true);
+    expect(result.current.refreshFailed).toBe(false);
+    expect(extensionApiMock.startAnalysis).toHaveBeenCalledOnce();
   });
 
   it('retries a transient reanalyze status error', async () => {
@@ -601,8 +618,12 @@ describe('history hooks', () => {
     await act(async () => {
       await result.current.handleGenerateDynamicReport();
     });
-    expect(result.current.isReanalyzing).toBe(true);
+    expect(result.current.isGeneratingDynamic).toBe(true);
+    expect(result.current.isReanalyzing).toBe(false);
     rerender({ selectedItem: otherItem });
+    expect(result.current.isGeneratingDynamic).toBe(false);
+    expect(result.current.reanalyzeProgress).toBeNull();
+    expect(result.current.busyElsewhere).toBe(true);
 
     await act(async () => {
       await vi.advanceTimersByTimeAsync(TIMING.POLL_TASK_RUNNING_MS * RETRY.MAX_ATTEMPTS ** 2);

@@ -20,7 +20,7 @@ const extensionApiMock = vi.hoisted(() => ({
   cancelTask: vi.fn(),
   ensureContentScript: vi.fn(),
   getCrawlingConfig: vi.fn(),
-  getHistoryByUrl: vi.fn(),
+  getHistorySummaryByUrl: vi.fn(),
   getTaskStatus: vi.fn(),
   getTasks: vi.fn(),
   startAnalysis: vi.fn(),
@@ -125,7 +125,10 @@ describe('popup hooks', () => {
     extensionApiMock.cancelTask.mockResolvedValue(undefined);
     extensionApiMock.ensureContentScript.mockResolvedValue(undefined);
     extensionApiMock.getCrawlingConfig.mockResolvedValue({ selectors: {} });
-    extensionApiMock.getHistoryByUrl.mockResolvedValue(createHistoryItem());
+    extensionApiMock.getHistorySummaryByUrl.mockResolvedValue({
+      ...createHistoryItem(),
+      hasAnalysis: true,
+    });
     extensionApiMock.getTaskStatus.mockResolvedValue(null);
     extensionApiMock.getTasks.mockResolvedValue([]);
     extensionApiMock.startAnalysis.mockResolvedValue({ taskId: TASK_ID });
@@ -230,7 +233,7 @@ describe('popup hooks', () => {
 
     const { result } = renderHook(() => useTask());
     await act(async () => {
-      await result.current.startAnalysis(HISTORY_ID, createComments(), { url: PAGE_URL });
+      await result.current.startAnalysis(HISTORY_ID, { url: PAGE_URL });
     });
 
     await act(async () => {
@@ -302,7 +305,7 @@ describe('popup hooks', () => {
     const { result } = renderHook(() => useTask());
 
     await act(async () => {
-      await result.current.startAnalysis(HISTORY_ID, createComments(), { url: PAGE_URL });
+      await result.current.startAnalysis(HISTORY_ID, { url: PAGE_URL });
     });
 
     expect(result.current.currentTask).toMatchObject({
@@ -318,7 +321,7 @@ describe('popup hooks', () => {
     const { result } = renderHook(() => useTask());
 
     await act(async () => {
-      await result.current.startAnalysis(HISTORY_ID, createComments(), { url: PAGE_URL });
+      await result.current.startAnalysis(HISTORY_ID, { url: PAGE_URL });
     });
     await act(async () => {
       await vi.runAllTimersAsync();
@@ -484,7 +487,6 @@ describe('popup hooks', () => {
 
   it('useTask starts analysis and delegates cancellation', async () => {
     vi.useFakeTimers();
-    const comments = createComments();
     const metadata = { url: PAGE_URL, platform: 'youtube', title: PAGE_TITLE };
     extensionApiMock.getTaskStatus
       .mockResolvedValueOnce(createTask({ type: 'analyze', status: 'pending', progress: 0 }))
@@ -495,12 +497,11 @@ describe('popup hooks', () => {
     const { result } = renderHook(() => useTask());
 
     await act(async () => {
-      const taskId = await result.current.startAnalysis(HISTORY_ID, comments, metadata);
+      const taskId = await result.current.startAnalysis(HISTORY_ID, metadata);
       expect(taskId).toBe(TASK_ID);
     });
 
     expect(extensionApiMock.startAnalysis).toHaveBeenCalledWith({
-      comments,
       historyId: HISTORY_ID,
       metadata,
     });
@@ -624,7 +625,7 @@ describe('popup hooks', () => {
       tabId: 7,
     });
     expect(extensionApiMock.getCrawlingConfig).toHaveBeenCalledWith('www.youtube.com');
-    expect(extensionApiMock.getHistoryByUrl).toHaveBeenCalledWith(PAGE_URL);
+    expect(extensionApiMock.getHistorySummaryByUrl).toHaveBeenCalledWith(PAGE_URL);
     expect(result.current.loading).toBe(false);
     expect(result.current.pageInfo).toEqual(info);
     expect(result.current.pageStatus).toMatchObject({
@@ -640,7 +641,7 @@ describe('popup hooks', () => {
     extensionApiMock.getCrawlingConfig
       .mockResolvedValueOnce({ selectors: {} })
       .mockRejectedValueOnce(new Error('config missing'));
-    extensionApiMock.getHistoryByUrl
+    extensionApiMock.getHistorySummaryByUrl
       .mockResolvedValueOnce(createHistoryItem())
       .mockResolvedValueOnce(null);
 
@@ -661,7 +662,8 @@ describe('popup hooks', () => {
       analyzedAt: undefined,
       commentsCount: undefined,
       historyId: undefined,
-      hasConfig: false,
+      hasConfig: undefined,
+      historyReadFailed: false,
     });
     expect(loggerMock.warn).toHaveBeenCalledWith('[usePageInfo] Failed to check config status', {
       error: expect.any(Error),

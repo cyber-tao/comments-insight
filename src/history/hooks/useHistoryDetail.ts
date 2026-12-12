@@ -41,6 +41,7 @@ export function useHistoryDetail({ onSelectViewMode }: UseHistoryDetailOptions) 
       const force = options?.force === true;
       const cache = historyItemCacheRef.current;
       const cached = cache.get(id);
+      if (force) cache.delete(id);
       if (cached && !force) {
         // Refresh insertion order for LRU eviction.
         cache.delete(id);
@@ -134,8 +135,6 @@ export function useHistoryDetail({ onSelectViewMode }: UseHistoryDetailOptions) 
     selectedHistoryId,
     selectedItemLoading,
     selectedItemError,
-    detailRequestSeqRef,
-    historyItemCacheRef,
     clearSelectedHistoryItem,
     fetchHistoryItemById,
     selectHistoryItemById,

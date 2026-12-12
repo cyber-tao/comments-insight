@@ -38,6 +38,8 @@ interface HistoryDetailPanelProps {
   commentsPerPage: number;
   currentPage: number;
   totalComments: number;
+  matchedCount?: number;
+  busyElsewhere?: boolean;
   totalPages: number;
   paginatedComments: Comment[];
   isReanalyzing: boolean;
@@ -73,6 +75,8 @@ export const HistoryDetailPanel: React.FC<HistoryDetailPanelProps> = ({
   commentsPerPage,
   currentPage,
   totalComments,
+  matchedCount,
+  busyElsewhere = false,
   totalPages,
   paginatedComments,
   isReanalyzing,
@@ -262,17 +266,14 @@ export const HistoryDetailPanel: React.FC<HistoryDetailPanelProps> = ({
               <button
                 type="button"
                 onClick={onGenerateDynamicReport}
-                disabled={isGeneratingDynamic || isReanalyzing}
+                disabled={busyElsewhere || isGeneratingDynamic || isReanalyzing}
                 className="theme-button-secondary px-3.5 py-1.5 text-sm flex items-center gap-1.5 disabled:opacity-60 disabled:cursor-not-allowed"
                 title={t('history.regenerateDynamicTooltip')}
               >
-                <RefreshIcon
-                  size={15}
-                  className={isGeneratingDynamic || isReanalyzing ? 'animate-spin' : ''}
-                />
+                <RefreshIcon size={15} className={isGeneratingDynamic ? 'animate-spin' : ''} />
                 <span>
-                  {isGeneratingDynamic || isReanalyzing
-                    ? t('history.generatingDynamicReport')
+                  {isGeneratingDynamic
+                    ? t('history.generatingDynamicReport') + ' ' + activeReanalyzeProgress + '%'
                     : t('history.regenerateDynamicReport')}
                 </span>
               </button>
@@ -448,7 +449,12 @@ export const HistoryDetailPanel: React.FC<HistoryDetailPanelProps> = ({
               <div className="flex items-center gap-2">
                 <button
                   onClick={onReanalyze}
-                  disabled={isReanalyzing}
+                  disabled={
+                    busyElsewhere ||
+                    isGeneratingDynamic ||
+                    isReanalyzing ||
+                    !selectedItem.comments.length
+                  }
                   className="relative overflow-hidden theme-button-secondary px-3.5 py-2 text-xs flex items-center justify-center gap-1.5 disabled:opacity-70 disabled:cursor-not-allowed max-w-[18rem]"
                   title={isReanalyzing ? activeReanalyzeTitle : idleReanalyzeTitle}
                 >
@@ -563,7 +569,7 @@ export const HistoryDetailPanel: React.FC<HistoryDetailPanelProps> = ({
                 {hasAnalysis && (
                   <button
                     onClick={onGenerateDynamicReport}
-                    disabled={isGeneratingDynamic || isReanalyzing}
+                    disabled={busyElsewhere || isGeneratingDynamic || isReanalyzing}
                     className="theme-button-secondary px-3.5 py-2 text-xs flex items-center gap-1.5 disabled:opacity-60 disabled:cursor-not-allowed"
                     title={
                       hasDynamicHtml
@@ -580,7 +586,7 @@ export const HistoryDetailPanel: React.FC<HistoryDetailPanelProps> = ({
                     )}
                     <span>
                       {isGeneratingDynamic
-                        ? t('history.generatingDynamicReport')
+                        ? t('history.generatingDynamicReport') + ' ' + activeReanalyzeProgress + '%'
                         : hasDynamicHtml
                           ? t('history.regenerateDynamicReport')
                           : t('history.generateDynamicReport')}
@@ -650,7 +656,7 @@ export const HistoryDetailPanel: React.FC<HistoryDetailPanelProps> = ({
                 </p>
                 <button
                   onClick={onGenerateDynamicReport}
-                  disabled={isGeneratingDynamic || isReanalyzing}
+                  disabled={busyElsewhere || isGeneratingDynamic || isReanalyzing}
                   className="theme-button-primary px-5 py-2.5 text-sm inline-flex items-center gap-2 disabled:opacity-60 disabled:cursor-not-allowed"
                 >
                   {isGeneratingDynamic ? (
@@ -660,7 +666,7 @@ export const HistoryDetailPanel: React.FC<HistoryDetailPanelProps> = ({
                   )}
                   <span>
                     {isGeneratingDynamic
-                      ? t('history.generatingDynamicReport')
+                      ? t('history.generatingDynamicReport') + ' ' + activeReanalyzeProgress + '%'
                       : t('history.generateDynamicReport')}
                   </span>
                 </button>
@@ -766,8 +772,8 @@ export const HistoryDetailPanel: React.FC<HistoryDetailPanelProps> = ({
               {commentSearchTerm && (
                 <div className="mt-3 text-xs tabular-nums" style={{ color: 'var(--text-muted)' }}>
                   {t('history.searchResults', {
-                    count: totalComments,
-                    total: selectedItem.comments.length,
+                    count: matchedCount ?? totalComments,
+                    total: selectedItem.commentsCount,
                   })}
                 </div>
               )}
@@ -832,6 +838,7 @@ export const HistoryDetailPanel: React.FC<HistoryDetailPanelProps> = ({
               <CommentTree
                 key={`${selectedItem.id}-${commentSearchTerm}-${currentPage}`}
                 comments={paginatedComments}
+                expandMatches={!!commentSearchTerm}
               />
             )}
 

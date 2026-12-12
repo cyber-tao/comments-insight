@@ -1,6 +1,6 @@
 import { useState, useRef, useCallback, useEffect } from 'react';
 import { ERROR_KEYS, LANGUAGES, MESSAGES, RETRY, TIMING } from '@/config/constants';
-import { Comment, Task, TaskProgress } from '@/types';
+import { Task, TaskProgress } from '@/types';
 import { Logger } from '@/utils/logger';
 import { ExtensionAPI } from '@/utils/extension-api';
 import i18n from '@/utils/i18n';
@@ -12,6 +12,7 @@ export interface CurrentTask {
   progress: number;
   message?: string;
   detailedProgress?: TaskProgress;
+  dynamicReportFailed?: boolean;
 }
 
 interface UseTaskOptions {
@@ -30,6 +31,7 @@ function toCurrentTask(task: Task): CurrentTask {
     progress: task.progress,
     message: task.status === 'failed' ? task.error || task.message : task.message || task.error,
     detailedProgress: task.detailedProgress,
+    dynamicReportFailed: task.dynamicReportFailed,
   };
 }
 
@@ -355,8 +357,7 @@ export function useTask(options: UseTaskOptions = {}) {
 
   const startAnalysis = async (
     historyId: string,
-    comments: Comment[],
-    metadata: { url?: string; platform?: string; title?: string },
+    metadata: { url?: string },
   ): Promise<string | null> => {
     if (isStartingRef.current || hasActiveTask(currentTask)) {
       return null;
@@ -365,7 +366,7 @@ export function useTask(options: UseTaskOptions = {}) {
     isStartingRef.current = true;
 
     try {
-      const response = await ExtensionAPI.startAnalysis({ comments, historyId, metadata });
+      const response = await ExtensionAPI.startAnalysis({ historyId, metadata });
 
       if (response?.taskId) {
         setCurrentTask({
@@ -393,6 +394,7 @@ export function useTask(options: UseTaskOptions = {}) {
       await ExtensionAPI.cancelTask(taskId);
     } catch (error) {
       Logger.error('[useTask] Failed to cancel task', { error });
+      throw error;
     }
   };
 

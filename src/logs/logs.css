@@ -140,6 +140,25 @@
   box-shadow: var(--shadow-sm);
 }
 
+.logs-notice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 0;
+  font-size: 14px;
+  color: var(--text-secondary);
+}
+
+.logs-notice[role='alert'] {
+  color: var(--accent-danger);
+}
+
+.log-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
 .log-list {
   background: var(--bg-card);
   border-radius: 12px;

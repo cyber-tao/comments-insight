@@ -34,9 +34,6 @@
     "commentsCount": "Comentários",
     "invalidPage": "Página inválida",
     "justNow": "Agora mesmo",
-    "minutesAgo": " min atrás",
-    "hoursAgo": " horas atrás",
-    "daysAgo": " dias atrás",
     "extracting": "A extrair comentários...",
     "analyzing": "A analisar comentários...",
     "analysisStartFailed": "Falha ao iniciar a análise: {{error}}",
@@ -85,7 +82,10 @@
     "configStartFailed": "Não foi possível iniciar a geração de regras: {{error}}",
     "configUpdateAvailable": "Atualizações de regras disponíveis ({{count}})",
     "reviewConfigUpdates": "Rever",
-    "dismissConfigUpdate": "Dispensar aviso de atualização"
+    "dismissConfigUpdate": "Dispensar aviso de atualização",
+    "cancelFailed": "Não foi possível cancelar. Verifique o estado da tarefa.",
+    "reextract": "Extrair novamente",
+    "configureAI": "Configurar serviço de IA"
   },
   "options": {
     "title": "Definições",
@@ -320,8 +320,8 @@
     "sortByReplies": "Respostas",
     "searchComments": "🔍 Pesquisar comentários, nomes de utilizador...",
     "searchResults": "Foram encontrados {{count}} / {{total}} comentários",
-    "commentsPerPage": "Por página",
-    "showingComments": "A mostrar {{start}}-{{end}} / {{total}}",
+    "commentsPerPage": "Discussões por página",
+    "showingComments": "Discussões {{start}}–{{end}} de {{total}}",
     "noCommentsFound": "Nenhum comentário correspondente encontrado",
     "noComments": "Ainda não há comentários",
     "commentsWithCount": "{{count}} comentários",
@@ -338,7 +338,12 @@
     "deleteFailed": "Não foi possível eliminar este registo. O registo foi mantido.",
     "clearFailed": "Não foi possível limpar o histórico. Os registos foram mantidos.",
     "retryLoad": "Voltar a carregar",
-    "retryOperation": "Repetir operação"
+    "retryOperation": "Repetir operação",
+    "refreshFailed": "Relatório guardado. A atualização falhou. É apresentada a versão anterior.",
+    "partialReport": "Análise guardada. Não foi possível gerar o relatório visual.",
+    "busyElsewhere": "Está a ser gerado um relatório para outro registo. Aguarde.",
+    "retention": "Mantém os {{limit}} registos mais recentes",
+    "recordCount": "Registos: {{total}}"
   },
   "task": {
     "cancel": "Cancelar"
@@ -380,7 +385,11 @@
     "noResponse": "Sem resposta",
     "copyPrompt": "Copiar instrução",
     "copyResponse": "Copiar resposta",
-    "copyLog": "Copiar registo"
+    "copyLog": "Copiar registo",
+    "loadFailed": "Não foi possível carregar os registos.",
+    "refreshFailed": "Falha ao atualizar. São apresentados os últimos registos carregados.",
+    "exportFailed": "Não foi possível exportar os registos. Tente novamente.",
+    "retry": "Tentar novamente"
   },
   "errors": {
     "networkError": "Falha na ligação à rede. Verifique a sua ligação à Internet e tente novamente.",

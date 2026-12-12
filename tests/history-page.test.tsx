@@ -39,7 +39,6 @@ vi.mock('../src/utils/extension-api', () => ({
 vi.mock('../src/utils/i18n', () => ({
   default: i18nMock,
   changeLanguage: i18nMock.changeLanguage,
-  loadLocaleResource: vi.fn(async () => undefined),
   t: i18nMock.t ?? ((key: string) => key),
 }));
 
@@ -207,13 +206,7 @@ describe('History page', () => {
 
     const historyData = useHistoryDataMock.mock.results[0]?.value;
     const reanalyze = useHistoryReanalyzeMock.mock.results[0]?.value;
-    const firstHistoryDataCall = useHistoryDataMock.mock.calls[0]?.[0];
-    const lastHistoryDataCall =
-      useHistoryDataMock.mock.calls[useHistoryDataMock.mock.calls.length - 1]?.[0];
-
     expect(screen.getByText('sidebar-total:2')).toBeTruthy();
-    expect(screen.getByText('detail:1:1')).toBeTruthy();
-    expect(screen.getByText('detail-error:none')).toBeTruthy();
     expect(screen.getByText('detail:1:1')).toBeTruthy();
     expect(screen.getByText('detail-error:none')).toBeTruthy();
 
@@ -256,8 +249,7 @@ describe('History page', () => {
     fireEvent.click(screen.getByText('detail-page'));
     fireEvent.click(screen.getByText('detail-view'));
 
-    expect(firstHistoryDataCall?.onResetListScroll).toBe(lastHistoryDataCall?.onResetListScroll);
-    expect(firstHistoryDataCall?.onResetListScroll).toBe(lastHistoryDataCall?.onResetListScroll);
+    expect(new URL(window.location.href).searchParams.get('tab')).toBe('comments');
   });
 
   it.each(['username', 'content', 'timestamp'] as const)(
@@ -305,7 +297,9 @@ describe('History page', () => {
       const props = detailPanelMock.mock.lastCall?.[0] as {
         paginatedComments: Comment[];
         totalComments: number;
+        matchedCount: number;
       };
+      expect(props.matchedCount).toBe(1);
       expect(props.totalComments).toBe(1);
       expect(props.paginatedComments).toEqual([
         { ...parent, replies: [{ ...child, replies: [leaf] }] },
@@ -314,6 +308,25 @@ describe('History page', () => {
       expect(sourceComments[0].replies[0].replies).toHaveLength(2);
     },
   );
+
+  it('offers a way out and a read retry on an unavailable fullscreen link', async () => {
+    window.history.replaceState({}, '', '?id=missing&tab=dynamic&fullscreen=true');
+    const retryDetail = vi.fn();
+    useHistoryDataMock.mockReturnValue({
+      ...useHistoryDataMock(),
+      selectedItem: null,
+      selectedHistoryId: 'missing',
+      selectedItemError: 'error',
+      retryDetail,
+    });
+    render(<History />);
+    await waitFor(() => expect(extensionApiMock.getSettings).toHaveBeenCalledOnce());
+    fireEvent.click(screen.getByText('history.retryLoad'));
+    expect(retryDetail).toHaveBeenCalledOnce();
+    fireEvent.click(screen.getByText('history.backToHistory'));
+    expect(new URL(window.location.href).searchParams.has('fullscreen')).toBe(false);
+    expect(screen.getByText('sidebar-total:2')).toBeTruthy();
+  });
 
   it('logs settings load failures without breaking render', async () => {
     extensionApiMock.getSettings.mockRejectedValueOnce(new Error('boom'));

@@ -22,8 +22,33 @@ export function useHistoryReanalyze({
   setSelectedItem,
 }: UseHistoryReanalyzeOptions) {
   const { t } = useTranslation();
-  const [reanalyzeTaskId, setReanalyzeTaskId] = useState<string | null>(null);
-  const [reanalyzingHistoryId, setReanalyzingHistoryId] = useState<string | null>(null);
+  const [active, setActive] = useState<{
+    kind: 'analysis' | 'dynamic';
+    historyId: string;
+    taskId?: string;
+  } | null>(null);
+  const busy = useRef(false);
+  const [refreshFailedId, setRefreshFailedId] = useState<string | null>(null);
+  const [partialId, setPartialId] = useState<string | null>(null);
+  const refreshResult = useCallback(
+    async (historyId: string) => {
+      let refreshed: HistoryItem | null;
+      try {
+        refreshed = await fetchHistoryItemById(historyId, { force: true });
+      } catch (error) {
+        Logger.error('[History] Failed to refresh the saved result', { error });
+        refreshed = null;
+      }
+      if (isUnmountedRef.current) return;
+      if (!refreshed) {
+        setRefreshFailedId(historyId);
+        return;
+      }
+      setRefreshFailedId((current) => (current === historyId ? null : current));
+      setSelectedItem((current) => (current?.id === historyId ? refreshed : current));
+    },
+    [fetchHistoryItemById, setSelectedItem],
+  );
   const [reanalyzeProgress, setReanalyzeProgress] = useState<number | null>(null);
   const [reanalyzeDetailedProgress, setReanalyzeDetailedProgress] = useState<TaskProgress | null>(
     null,
@@ -31,7 +56,7 @@ export function useHistoryReanalyze({
   const [reanalyzeMessage, setReanalyzeMessage] = useState<string | null>(null);
   const [reanalyzeError, setReanalyzeError] = useState<HistoryTaskError | null>(null);
   const [generateDynamicError, setGenerateDynamicError] = useState<HistoryTaskError | null>(null);
-  const [isReanalyzing, setIsReanalyzing] = useState(false);
+
   const pollTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const isUnmountedRef = useRef(false);
 
@@ -43,9 +68,8 @@ export function useHistoryReanalyze({
   }, []);
 
   const resetReanalyzeState = useCallback(() => {
-    setIsReanalyzing(false);
-    setReanalyzeTaskId(null);
-    setReanalyzingHistoryId(null);
+    busy.current = false;
+    setActive(null);
     setReanalyzeProgress(null);
     setReanalyzeDetailedProgress(null);
     setReanalyzeMessage(null);
@@ -93,11 +117,11 @@ export function useHistoryReanalyze({
           }
 
           if (task.status === 'completed') {
-            const refreshed = await fetchHistoryItemById(historyId, { force: true });
-            if (!isUnmountedRef.current) {
-              setSelectedItem((current) => (current?.id === historyId ? refreshed : current));
-            }
-
+            setPartialId((current) =>
+              task.dynamicReportFailed ? historyId : current === historyId ? null : current,
+            );
+            await refreshResult(historyId);
+            if (isUnmountedRef.current) return;
             resetReanalyzeState();
             clearPollTimeout();
             return;
@@ -129,104 +153,75 @@ export function useHistoryReanalyze({
 
       void pollTaskStatus();
     },
-    [clearPollTimeout, fetchHistoryItemById, resetReanalyzeState, setSelectedItem, t],
+    [clearPollTimeout, refreshResult, resetReanalyzeState, t],
   );
 
-  const handleReanalyze = useCallback(async () => {
-    if (!selectedItem || isReanalyzing) {
-      return;
-    }
-
-    setReanalyzeError(null);
-    setIsReanalyzing(true);
-    setReanalyzeProgress(0);
-    setReanalyzeDetailedProgress(null);
-    setReanalyzeMessage(null);
-    setReanalyzingHistoryId(selectedItem.id);
-
-    try {
-      const response = await ExtensionAPI.startAnalysis({
-        comments: selectedItem.comments,
-        historyId: selectedItem.id,
-        metadata: {
-          platform: selectedItem.platform,
-          url: selectedItem.url,
-          title: selectedItem.title,
-          videoTime: selectedItem.videoTime,
-          postContent: selectedItem.postContent,
-        },
-      });
-
-      if (!response?.taskId) {
-        throw new Error(t('history.reanalyzeStartFailed'));
-      }
-
-      setReanalyzeTaskId(response.taskId);
-      monitorReanalyzeTask(response.taskId, selectedItem.id, 'analysis');
-    } catch (error) {
-      Logger.error('[History] Failed to start reanalyze', { error });
-      setReanalyzeError({
-        historyId: selectedItem.id,
-        message: error instanceof Error ? error.message : t('history.reanalyzeFailed'),
-      });
-      resetReanalyzeState();
-    }
-  }, [isReanalyzing, monitorReanalyzeTask, resetReanalyzeState, selectedItem, t]);
-
-  const [isGeneratingDynamic, setIsGeneratingDynamic] = useState(false);
-
-  const handleGenerateDynamicReport = useCallback(async () => {
-    if (!selectedItem || isGeneratingDynamic || isReanalyzing) {
-      return;
-    }
-
-    setGenerateDynamicError(null);
-    setIsGeneratingDynamic(true);
-
-    try {
-      const response = await ExtensionAPI.generateDynamicReport(selectedItem.id);
-      if (response.success && response.taskId) {
-        setIsReanalyzing(true);
-        setReanalyzeProgress(0);
-        setReanalyzeDetailedProgress(null);
-        setReanalyzeMessage(null);
-        setReanalyzingHistoryId(selectedItem.id);
-        setReanalyzeTaskId(response.taskId);
-        monitorReanalyzeTask(response.taskId, selectedItem.id, 'dynamic');
-      } else {
-        setGenerateDynamicError({
-          historyId: selectedItem.id,
-          message: response.error || t('history.generateDynamicFailed'),
+  const start = useCallback(
+    async (kind: 'analysis' | 'dynamic') => {
+      if (!selectedItem || busy.current || (kind === 'analysis' && !selectedItem.comments.length))
+        return;
+      const historyId = selectedItem.id;
+      const setError = kind === 'analysis' ? setReanalyzeError : setGenerateDynamicError;
+      busy.current = true;
+      setError(null);
+      setPartialId(null);
+      setActive({ historyId, kind });
+      setReanalyzeProgress(0);
+      try {
+        let taskId: string | undefined;
+        if (kind === 'analysis') {
+          const response = await ExtensionAPI.startAnalysis({
+            historyId,
+            metadata: { url: selectedItem.url },
+          });
+          taskId = response?.taskId;
+          if (!taskId) throw new Error(t('history.reanalyzeStartFailed'));
+        } else {
+          const response = await ExtensionAPI.generateDynamicReport(historyId);
+          taskId = response?.taskId;
+          if (!response?.success || !taskId)
+            throw new Error(response?.error || t('history.generateDynamicFailed'));
+        }
+        if (isUnmountedRef.current) return;
+        setActive({ historyId, kind, taskId });
+        monitorReanalyzeTask(taskId, historyId, kind);
+      } catch (error) {
+        if (isUnmountedRef.current) return;
+        Logger.error('[History] Failed to start report task', { error });
+        setError({
+          historyId,
+          message:
+            error instanceof Error
+              ? error.message
+              : t(
+                  kind === 'analysis' ? 'history.reanalyzeFailed' : 'history.generateDynamicFailed',
+                ),
         });
+        resetReanalyzeState();
       }
-    } catch (error) {
-      Logger.error('[History] Failed to generate dynamic report', { error });
-      setGenerateDynamicError({
-        historyId: selectedItem.id,
-        message: error instanceof Error ? error.message : t('history.generateDynamicFailed'),
-      });
-    } finally {
-      if (!isUnmountedRef.current) {
-        setIsGeneratingDynamic(false);
-      }
-    }
-  }, [isGeneratingDynamic, isReanalyzing, monitorReanalyzeTask, selectedItem, t]);
-
+    },
+    [monitorReanalyzeTask, resetReanalyzeState, selectedItem, t],
+  );
+  const current = active && active.historyId === selectedItem?.id ? active : null;
   return {
-    handleReanalyze,
-    isReanalyzing,
+    handleReanalyze: () => start('analysis'),
+    isReanalyzing: current?.kind === 'analysis',
+    busyElsewhere: Boolean(active && !current),
+    refreshFailed: refreshFailedId === selectedItem?.id,
+    partialReport: partialId === selectedItem?.id,
+    retryRefresh: () => selectedItem && refreshResult(selectedItem.id),
     reanalyzeError:
       reanalyzeError && reanalyzeError.historyId === selectedItem?.id ? reanalyzeError.message : '',
-    reanalyzeDetailedProgress,
-    reanalyzeMessage,
-    reanalyzeProgress,
-    reanalyzeTaskId,
-    reanalyzingHistoryId,
-    isGeneratingDynamic,
+    reanalyzeDetailedProgress: current ? reanalyzeDetailedProgress : null,
+    reanalyzeMessage: current ? reanalyzeMessage : null,
+    reanalyzeProgress: current ? reanalyzeProgress : null,
+    reanalyzeTaskId: current?.taskId ?? null,
+    reanalyzingHistoryId: active?.historyId ?? null,
+    isGeneratingDynamic: current?.kind === 'dynamic',
     generateDynamicError:
       generateDynamicError && generateDynamicError.historyId === selectedItem?.id
         ? generateDynamicError.message
         : '',
-    handleGenerateDynamicReport,
+    handleGenerateDynamicReport: () => start('dynamic'),
   };
 }

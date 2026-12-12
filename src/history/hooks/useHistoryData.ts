@@ -7,15 +7,10 @@ export type { HistoryListEntry };
 
 interface UseHistoryDataOptions {
   listContainerRef: React.RefObject<HTMLDivElement | null>;
-  onResetListScroll: () => void;
   onSelectViewMode: (mode: 'analysis' | 'dynamic' | 'comments') => void;
 }
 
-export function useHistoryData({
-  listContainerRef,
-  onResetListScroll,
-  onSelectViewMode,
-}: UseHistoryDataOptions) {
+export function useHistoryData({ listContainerRef, onSelectViewMode }: UseHistoryDataOptions) {
   const detail = useHistoryDetail({ onSelectViewMode });
   const {
     selectedHistoryId,
@@ -26,7 +21,6 @@ export function useHistoryData({
 
   const list = useHistoryList({
     listContainerRef,
-    onResetListScroll,
     selectedHistoryId,
     onClearSelectedItem: clearSelectedHistoryItem,
   });
@@ -82,6 +76,14 @@ export function useHistoryData({
     failedOperation: list.failedOperation,
     operationPending: list.operationPending,
     retryLoadHistory: list.retryLoadHistory,
+    retryDetail: () =>
+      selectedHistoryId &&
+      selectHistoryItemById(
+        selectedHistoryId,
+        (['dynamic', 'analysis', 'comments'] as const).find(
+          (tab) => tab === new URLSearchParams(window.location.search).get('tab'),
+        ),
+      ),
     retryHistoryOperation,
     searchQuery: list.searchQuery,
     selectedHistoryId: detail.selectedHistoryId,

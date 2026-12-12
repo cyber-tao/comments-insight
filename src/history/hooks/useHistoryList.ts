@@ -22,7 +22,6 @@ interface HistoryMetadataPageResponse {
 
 interface UseHistoryListOptions {
   listContainerRef: React.RefObject<HTMLDivElement | null>;
-  onResetListScroll: () => void;
   selectedHistoryId: string | null;
   onClearSelectedItem: () => void;
 }
@@ -31,7 +30,6 @@ export type FailedHistoryOperation = { kind: 'delete'; id: string } | { kind: 'c
 
 export function useHistoryList({
   listContainerRef,
-  onResetListScroll,
   selectedHistoryId,
   onClearSelectedItem,
 }: UseHistoryListOptions) {
@@ -95,7 +93,6 @@ export function useHistoryList({
         setHistoryTotal(typeof response?.total === 'number' ? response.total : entries.length);
         setHistoryTotalPages(typeof response?.totalPages === 'number' ? response.totalPages : 0);
         setHistoryPage(page);
-        onResetListScroll();
         if (listContainerRef.current) {
           listContainerRef.current.scrollTop = 0;
         }
@@ -117,7 +114,7 @@ export function useHistoryList({
         }
       }
     },
-    [historyPageSize, listContainerRef, onResetListScroll],
+    [historyPageSize, listContainerRef],
   );
 
   useEffect(() => {
@@ -206,7 +203,7 @@ export function useHistoryList({
           setSearchQuery('');
           setActiveSearchQuery('');
           setLoadError(false);
-          onResetListScroll();
+          if (listContainerRef.current) listContainerRef.current.scrollTop = 0;
           return true;
         }
         throw new Error('History clear did not succeed');
@@ -219,7 +216,7 @@ export function useHistoryList({
         if (mountedRef.current) setOperationPending(false);
       }
     },
-    [onResetListScroll],
+    [listContainerRef],
   );
 
   const retryLoadHistory = useCallback(() => {
@@ -241,7 +238,6 @@ export function useHistoryList({
     setHistoryPage,
     historyTotal,
     historyTotalPages,
-    listRequestSeqRef,
     loadHistory,
     handleSearch,
     handleDelete,

@@ -29,6 +29,7 @@ const useConfirmMock = vi.hoisted(() =>
 const useThemeMock = vi.hoisted(() => vi.fn());
 
 const changeLanguageMock = vi.hoisted(() => vi.fn());
+const downloadMock = vi.hoisted(() => vi.fn());
 
 const extensionApiMock = vi.hoisted(() => ({
   getSettings: vi.fn().mockResolvedValue({ language: 'ja-JP' }),
@@ -57,8 +58,9 @@ vi.mock('../src/utils/extension-api', () => ({
 vi.mock('../src/utils/i18n', () => ({
   default: {},
   changeLanguage: changeLanguageMock,
-  loadLocaleResource: vi.fn(async () => undefined),
 }));
+
+vi.mock('../src/utils/download', () => ({ downloadTextFile: downloadMock }));
 
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({
@@ -190,6 +192,106 @@ describe('Logs Page', () => {
       expect(screen.getByText('logs.totalCount 1')).toBeTruthy();
       expect(screen.getByText('logs.errorCount 1')).toBeTruthy();
     });
+  });
+
+  it('distinguishes a failed initial read from an empty list and retries', async () => {
+    storageGet.mockRejectedValueOnce(new Error('private storage details'));
+    render(<Logs />);
+
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toContain('logs.loadFailed');
+    expect(alert.textContent).not.toContain('private storage details');
+    expect(screen.queryByText('logs.empty')).toBeNull();
+    expect(screen.queryByText('logs.filterAI (0)')).toBeNull();
+    expect(screen.getByRole('button', { name: 'logs.export' }).hasAttribute('disabled')).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: 'logs.retry' }));
+    await loadedLogs();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('retains the last snapshot, filters, and expanded row on refresh failure', async () => {
+    render(<Logs />);
+    await loadedLogs();
+    fireEvent.click(screen.getByText('logs.filterSystem (1)'));
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'system error' } });
+    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'ERROR' } });
+    fireEvent.click(screen.getByText('system error message'));
+    storageGet
+      .mockResolvedValueOnce({ system_log_index: ['log_sys_1'] })
+      .mockRejectedValueOnce(new Error('read failed'));
+    fireEvent.click(screen.getByRole('button', { name: 'logs.refresh' }));
+
+    expect((await screen.findByRole('alert')).textContent).toContain('logs.refreshFailed');
+    expect(screen.getByText('logs.copyLog')).toBeTruthy();
+    expect(screen.getByDisplayValue('system error')).toBeTruthy();
+    expect(screen.getByDisplayValue('logs.error')).toBeTruthy();
+    backing.log_sys_1 = { level: 'ERROR', timestamp: 4000, message: 'updated system error' };
+    fireEvent.click(screen.getByRole('button', { name: 'logs.retry' }));
+    await waitFor(() =>
+      expect(screen.getAllByText('updated system error').length).toBeGreaterThan(0),
+    );
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('reports a failed export and clears the error on the next successful download', async () => {
+    render(<Logs />);
+    await loadedLogs();
+    downloadMock.mockImplementationOnce(() => {
+      throw new Error('private export details');
+    });
+    const button = screen.getByRole('button', { name: 'logs.export' });
+    fireEvent.click(button);
+    expect(screen.getByRole('alert').textContent).toBe('logs.exportFailed');
+    expect(screen.getByText('logs.filterAI (2)')).toBeTruthy();
+    fireEvent.click(button);
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(JSON.parse(downloadMock.mock.calls[1][0])).toHaveLength(2);
+  });
+
+  it.each(['clear', 'delete'] as const)(
+    'ignores snapshot reads started before %s',
+    async (operation) => {
+      render(<Logs />);
+      await loadedLogs();
+      const previous = { ...backing };
+      const delayed = deferred<StorageShape>();
+      storageGet.mockResolvedValueOnce(previous).mockImplementationOnce(() => delayed.promise);
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: 'logs.refresh' }));
+        await flushMicrotasks();
+      });
+      expect(screen.getByRole('status').textContent).toBe('logs.loading');
+      if (operation === 'delete') {
+        fireEvent.click(screen.getByText('logs.aiAnalysis'));
+        fireEvent.click(screen.getByRole('button', { name: 'common.delete' }));
+      } else {
+        fireEvent.click(screen.getByRole('button', { name: 'logs.clearAll' }));
+      }
+      const expected = operation === 'delete' ? 'logs.filterAI (1)' : 'logs.filterAI (0)';
+      await screen.findByText(expected);
+      await act(async () => {
+        delayed.resolve(previous);
+      });
+      expect(screen.getByText(expected)).toBeTruthy();
+      expect(screen.queryByText('logs.aiAnalysis')).toBeNull();
+      expect(screen.queryByRole('status')).toBeNull();
+    },
+  );
+
+  it('does not replace a recent refresh with an older response', async () => {
+    render(<Logs />);
+    await loadedLogs();
+    const delayed = deferred<StorageShape>();
+    storageGet.mockImplementationOnce(() => delayed.promise);
+    const refresh = screen.getByRole('button', { name: 'logs.refresh' });
+    fireEvent.click(refresh);
+    fireEvent.click(refresh);
+    await waitFor(() => expect(screen.queryByRole('status')).toBeNull());
+    await act(async () => {
+      delayed.resolve({});
+    });
+    await loadedLogs();
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 
   it('filters logs by type', async () => {
@@ -435,10 +537,13 @@ describe('Logs Page', () => {
         await release.promise;
         throw failure;
       });
-      const request =
-        operation === 'clear'
-          ? result.current.clearAllLogs()
-          : result.current.deleteLog('ai_log_2', 'ai');
+      let request!: Promise<void>;
+      act(() => {
+        request =
+          operation === 'clear'
+            ? result.current.clearAllLogs()
+            : result.current.deleteLog('ai_log_2', 'ai');
+      });
       const rejection = expect(request).rejects.toMatchObject({
         code: ErrorCode.STORAGE_WRITE_ERROR,
         message: 'Storage removal failed',
@@ -487,10 +592,13 @@ describe('Logs Page', () => {
       });
       const acknowledge = deferred<unknown>();
       runtimeHandler.mockImplementationOnce(() => acknowledge.promise);
-      const request =
-        operation === 'clear'
-          ? result.current.clearAllLogs()
-          : result.current.deleteLog('ai_log_2', 'ai');
+      let request!: Promise<void>;
+      act(() => {
+        request =
+          operation === 'clear'
+            ? result.current.clearAllLogs()
+            : result.current.deleteLog('ai_log_2', 'ai');
+      });
       const rejection = expect(request).rejects.toThrow(
         operation === 'clear' ? 'Failed to clear logs' : 'Failed to delete log',
       );

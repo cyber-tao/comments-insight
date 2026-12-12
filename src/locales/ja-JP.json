@@ -34,9 +34,6 @@
     "commentsCount": "コメント数",
     "invalidPage": "無効なページ",
     "justNow": "たった今",
-    "minutesAgo": "分前",
-    "hoursAgo": "時間前",
-    "daysAgo": "日前",
     "extracting": "コメント抽出中...",
     "analyzing": "コメント分析中...",
     "analysisStartFailed": "分析の開始に失敗しました：{{error}}",
@@ -85,7 +82,10 @@
     "configStartFailed": "ルール生成を開始できませんでした：{{error}}",
     "configUpdateAvailable": "クロール設定の更新があります（{{count}}件）",
     "reviewConfigUpdates": "確認",
-    "dismissConfigUpdate": "更新通知を閉じる"
+    "dismissConfigUpdate": "更新通知を閉じる",
+    "cancelFailed": "キャンセルできませんでした。タスクの状態を確認してください。",
+    "reextract": "コメントを再抽出",
+    "configureAI": "AI サービスを設定"
   },
   "options": {
     "title": "設定",
@@ -320,8 +320,8 @@
     "sortByReplies": "返信",
     "searchComments": "🔍 コメント、ユーザー名を検索...",
     "searchResults": "{{count}} / {{total}} 件のコメント",
-    "commentsPerPage": "ページあたり",
-    "showingComments": "{{start}}-{{end}} / {{total}} を表示",
+    "commentsPerPage": "ページあたりのスレッド数",
+    "showingComments": "スレッド {{start}}～{{end}} / {{total}}",
     "noCommentsFound": "一致するコメントが見つかりません",
     "noComments": "コメントがまだありません",
     "commentsWithCount": "{{count}} 件のコメント",
@@ -338,7 +338,12 @@
     "deleteFailed": "履歴を削除できませんでした。元の記録は保持されています。",
     "clearFailed": "履歴を消去できませんでした。元の記録は保持されています。",
     "retryLoad": "再読み込み",
-    "retryOperation": "操作を再試行"
+    "retryOperation": "操作を再試行",
+    "refreshFailed": "レポートは保存されました。更新に失敗したため、前の内容を表示しています。",
+    "partialReport": "分析は保存されましたが、可視化レポートを生成できませんでした。",
+    "busyElsewhere": "別の記録のレポートを生成中です。しばらくお待ちください。",
+    "retention": "最新の {{limit}} 件を保存",
+    "recordCount": "記録 {{total}} 件"
   },
   "task": {
     "cancel": "キャンセル"
@@ -380,7 +385,11 @@
     "noResponse": "応答なし",
     "copyPrompt": "プロンプトをコピー",
     "copyResponse": "応答をコピー",
-    "copyLog": "ログをコピー"
+    "copyLog": "ログをコピー",
+    "loadFailed": "ログを読み込めませんでした。",
+    "refreshFailed": "更新に失敗しました。前回のログを表示しています。",
+    "exportFailed": "ログをエクスポートできませんでした。もう一度お試しください。",
+    "retry": "再試行"
   },
   "errors": {
     "networkError": "ネットワーク接続に失敗しました。接続を確認して再試行してください。",

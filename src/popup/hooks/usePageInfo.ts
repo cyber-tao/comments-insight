@@ -1,5 +1,5 @@
-import { useState, useCallback } from 'react';
-import { HistoryItem } from '@/types';
+import { useState, useCallback, useRef } from 'react';
+import { isRestrictedUrl } from '@/utils/url';
 import { Logger } from '@/utils/logger';
 import { getDomain } from '@/utils/url';
 import { ExtensionAPI } from '@/utils/extension-api';
@@ -20,6 +20,7 @@ export interface PageStatus {
   commentsCount?: number;
   historyId?: string;
   hasConfig?: boolean;
+  historyReadFailed?: boolean;
 }
 
 export function usePageInfo() {
@@ -31,53 +32,17 @@ export function usePageInfo() {
   });
   const [loading, setLoading] = useState(true);
 
-  const checkPageStatus = useCallback(async (url: string) => {
-    try {
-      const item = await ExtensionAPI.getHistoryByUrl(url);
-
-      if (item) {
-        const historyItem: HistoryItem = item;
-        setPageStatus((prev) => ({
-          extracted: true,
-          analyzed: !!historyItem.analysis,
-          extractedAt: historyItem.extractedAt,
-          analyzedAt: historyItem.analyzedAt,
-          commentsCount: historyItem.commentsCount,
-          historyId: historyItem.id,
-          hasConfig: prev.hasConfig,
-        }));
-      } else {
-        setPageStatus((prev) => ({
-          extracted: false,
-          analyzed: false,
-          extractedAt: undefined,
-          analyzedAt: undefined,
-          commentsCount: undefined,
-          historyId: undefined,
-          hasConfig: prev.hasConfig,
-        }));
-      }
-    } catch (error) {
-      Logger.error('[usePageInfo] Failed to check page status', { error });
-    }
-  }, []);
-
-  const checkConfigStatus = useCallback(async (domain: string) => {
-    try {
-      const config = await ExtensionAPI.getCrawlingConfig(domain);
-      setPageStatus((prev) => ({ ...prev, hasConfig: !!config }));
-    } catch (error) {
-      Logger.warn('[usePageInfo] Failed to check config status', { error });
-      setPageStatus((prev) => ({ ...prev, hasConfig: false }));
-    }
-  }, []);
+  const request = useRef(0);
 
   const loadPageInfo = useCallback(async () => {
+    const id = ++request.current;
     try {
       const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
 
-      if (!tab?.url) {
-        setLoading(false);
+      if (id !== request.current) return null;
+      if (!tab?.url || isRestrictedUrl(tab.url) || !/^https?:\/\//i.test(tab.url)) {
+        setPageInfo(null);
+        setPageStatus({ extracted: false, analyzed: false });
         return null;
       }
 
@@ -87,51 +52,49 @@ export function usePageInfo() {
         domain: getDomain(tab.url) || TEXT.UNKNOWN,
         tabId: tab.id,
       };
+      const [rule, history] = await Promise.allSettled([
+        ExtensionAPI.getCrawlingConfig(new URL(tab.url).hostname),
+        ExtensionAPI.getHistorySummaryByUrl(tab.url),
+      ]);
+      if (id !== request.current) return null;
+      if (rule.status === 'rejected')
+        Logger.warn('[usePageInfo] Failed to check config status', { error: rule.reason });
+      if (history.status === 'rejected')
+        Logger.error('[usePageInfo] Failed to check page status', { error: history.reason });
+      const item = history.status === 'fulfilled' ? history.value : null;
       setPageInfo(info);
-
-      if (tab.url) {
-        let hostname: string | null = null;
-        try {
-          hostname = new URL(tab.url).hostname;
-        } catch {
-          // ignore invalid url
-        }
-        await Promise.all([
-          hostname ? checkConfigStatus(hostname) : Promise.resolve(),
-          checkPageStatus(tab.url),
-        ]);
-      }
-
+      setPageStatus({
+        extracted: Boolean(item),
+        analyzed: Boolean(item?.hasAnalysis),
+        extractedAt: item?.extractedAt,
+        analyzedAt: item?.analyzedAt,
+        commentsCount: item?.commentsCount,
+        historyId: item?.id,
+        historyReadFailed: history.status === 'rejected',
+        hasConfig: rule.status === 'fulfilled' ? Boolean(rule.value) : undefined,
+      });
       return info;
     } catch (error) {
       Logger.error('[usePageInfo] Failed to load page info', { error });
+      if (id === request.current) {
+        setPageInfo(null);
+        setPageStatus({ extracted: false, analyzed: false, historyReadFailed: true });
+      }
       return null;
     } finally {
-      setLoading(false);
+      if (id === request.current) setLoading(false);
     }
-  }, [checkPageStatus, checkConfigStatus]);
+  }, []);
 
   const refreshPageStatus = useCallback(async () => {
-    try {
-      const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-      if (tab?.url) {
-        // Refresh both history status AND config status
-        // We use full hostname for config check to support suffix matching in SettingsStore
-        const u = new URL(tab.url);
-        await checkConfigStatus(u.hostname);
-        await checkPageStatus(tab.url);
-      }
-    } catch (error) {
-      Logger.error('[usePageInfo] Failed to refresh page status', { error });
-    }
-  }, [checkPageStatus, checkConfigStatus]);
+    await loadPageInfo();
+  }, [loadPageInfo]);
 
   return {
     pageInfo,
     pageStatus,
     loading,
     loadPageInfo,
-    checkPageStatus,
     refreshPageStatus,
   };
 }

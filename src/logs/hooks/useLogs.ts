@@ -1,4 +1,4 @@
-import { useState, useCallback, useMemo } from 'react';
+import { useState, useCallback, useMemo, useRef } from 'react';
 import { STORAGE, LOG_PREFIX, MESSAGES } from '@/config/constants';
 import { Logger, LogLevel } from '@/utils/logger';
 import { sanitizeAiLogEntry, sanitizeStringIndex } from '@/utils/storage-validation';
@@ -54,26 +54,32 @@ export function useLogs() {
   const [aiLogs, setAiLogs] = useState<AiLogEntry[]>([]);
   const [systemLogs, setSystemLogs] = useState<SystemLogEntry[]>([]);
   const [loading, setLoading] = useState(true);
+  const [hasLoaded, setHasLoaded] = useState(false);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [writing, setWriting] = useState(false);
+  const readRevision = useRef(0);
+  const writesInFlight = useRef(0);
 
   // Filters
   const [searchQuery, setSearchQuery] = useState('');
   const [levelFilter, setLevelFilter] = useState<'all' | LogLevel>('all');
 
   const loadLogs = useCallback(async () => {
+    if (writesInFlight.current) return;
+    const revision = ++readRevision.current;
     setLoading(true);
     try {
       const indexResult = await chrome.storage.local.get([
         STORAGE.AI_LOG_INDEX_KEY,
         STORAGE.SYSTEM_LOG_INDEX_KEY,
       ]);
+      if (revision !== readRevision.current) return;
       const aiLogKeys = sanitizeStringIndex(indexResult[STORAGE.AI_LOG_INDEX_KEY]);
       const systemLogKeys = sanitizeStringIndex(indexResult[STORAGE.SYSTEM_LOG_INDEX_KEY]);
       const allKeys = [...aiLogKeys, ...systemLogKeys];
 
-      // To avoid out-of-memory on huge logs, we might want chunking.
-      // But for now, get all keys. If we hit limits, we can chunk chrome.storage.local.get
-      // Chrome extension storage limit for .get is quite high for local.
       const storage = allKeys.length > 0 ? await chrome.storage.local.get(allKeys) : {};
+      if (revision !== readRevision.current) return;
 
       const loadedAiLogs = Object.entries(storage)
         .filter(([key]) => key.startsWith(LOG_PREFIX.AI))
@@ -96,50 +102,56 @@ export function useLogs() {
 
       setAiLogs(loadedAiLogs);
       setSystemLogs(loadedSystemLogs);
+      setHasLoaded(true);
+      setLoadFailed(false);
     } catch (error) {
+      if (revision !== readRevision.current) return;
+      setLoadFailed(true);
       Logger.error('[Logs] Failed to load logs', { error });
     } finally {
-      setLoading(false);
+      if (revision === readRevision.current) setLoading(false);
     }
   }, []);
 
-  const clearAllLogs = useCallback(async () => {
+  const removeLogs = useCallback(async (entry?: { key: string; kind: 'ai' | 'system' }) => {
+    // An earlier read must never restore deleted rows, even if its second storage read finishes last.
+    ++readRevision.current;
+    ++writesInFlight.current;
+    setLoading(false);
+    setWriting(true);
+    const failure = entry ? 'Failed to delete log' : 'Failed to clear logs';
     try {
-      const response = await sendMessage<{ success?: boolean; error?: unknown }>({
-        type: MESSAGES.CLEAR_LOGS,
-        payload: { kind: 'all' },
-      });
+      const response = await sendMessage<{ success?: boolean; error?: unknown }>(
+        entry
+          ? { type: MESSAGES.DELETE_LOG, payload: entry }
+          : { type: MESSAGES.CLEAR_LOGS, payload: { kind: 'all' } },
+      );
       if (!response?.success) {
-        throw fromExtensionErrorPayload(response?.error ?? 'Failed to clear logs');
+        throw fromExtensionErrorPayload(response?.error ?? failure);
       }
-      setAiLogs([]);
-      setSystemLogs([]);
-    } catch (error) {
-      Logger.error('[Logs] Failed to clear logs', { error });
-      throw error;
-    }
-  }, []);
-
-  const deleteLog = useCallback(async (key: string, logType: 'ai' | 'system') => {
-    try {
-      const response = await sendMessage<{ success?: boolean; error?: unknown }>({
-        type: MESSAGES.DELETE_LOG,
-        payload: { key, kind: logType },
-      });
-      if (!response?.success) {
-        throw fromExtensionErrorPayload(response?.error ?? 'Failed to delete log');
-      }
-
-      if (logType === 'ai') {
-        setAiLogs((prev) => prev.filter((l) => l.key !== key));
+      if (!entry) {
+        setAiLogs([]);
+        setSystemLogs([]);
+        setHasLoaded(true);
+        setLoadFailed(false);
+      } else if (entry.kind === 'ai') {
+        setAiLogs((prev) => prev.filter((log) => log.key !== entry.key));
       } else {
-        setSystemLogs((prev) => prev.filter((l) => l.key !== key));
+        setSystemLogs((prev) => prev.filter((log) => log.key !== entry.key));
       }
     } catch (error) {
-      Logger.error('[Logs] Failed to delete log', { error });
+      Logger.error(`[Logs] ${failure}`, { error });
       throw error;
+    } finally {
+      if (--writesInFlight.current === 0) setWriting(false);
     }
   }, []);
+
+  const clearAllLogs = useCallback(() => removeLogs(), [removeLogs]);
+  const deleteLog = useCallback(
+    (key: string, kind: 'ai' | 'system') => removeLogs({ key, kind }),
+    [removeLogs],
+  );
 
   const filteredAiLogs = useMemo(() => {
     if (!searchQuery) return aiLogs;
@@ -183,6 +195,9 @@ export function useLogs() {
 
   return {
     loading,
+    hasLoaded,
+    loadFailed,
+    writing,
     aiLogs: filteredAiLogs,
     systemLogs: filteredSystemLogs,
     systemStats,

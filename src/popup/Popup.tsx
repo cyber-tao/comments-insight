@@ -50,7 +50,7 @@ const Popup: React.FC = () => {
         if (settings.language) {
           await changeLanguage(settings.language);
         }
-        if (settings.aiModel?.model) {
+        if (settings.aiModel?.apiUrl?.trim() && settings.aiModel.model?.trim()) {
           setAIModelName(settings.aiModel.model);
         }
         setDeveloperMode(!!settings.developerMode);
@@ -140,18 +140,10 @@ const Popup: React.FC = () => {
   };
 
   const handleAnalyzeComments = async () => {
-    if (!pageStatus.extracted || !pageStatus.historyId) return;
+    if (!pageStatus.extracted || !pageStatus.historyId || pageStatus.commentsCount === 0) return;
 
     try {
-      const item = await ExtensionAPI.getHistoryItem(pageStatus.historyId);
-
-      if (item) {
-        await startAnalysis(pageStatus.historyId, item.comments, {
-          url: pageInfo?.url,
-          platform: pageInfo?.domain,
-          title: pageInfo?.title,
-        });
-      }
+      await startAnalysis(pageStatus.historyId, { url: pageInfo?.url });
     } catch (error) {
       Logger.error('[Popup] Failed to start analysis', { error });
       toast.error(
@@ -159,6 +151,15 @@ const Popup: React.FC = () => {
           error: error instanceof Error ? error.message : String(error),
         }),
       );
+    }
+  };
+
+  const handleCancel = async (id: string) => {
+    try {
+      await cancelTask(id);
+    } catch {
+      toast.error(t('popup.cancelFailed'));
+      if (pageInfo) await loadCurrentTask(pageInfo.url, pageInfo.tabId);
     }
   };
 
@@ -194,11 +195,17 @@ const Popup: React.FC = () => {
   };
 
   const handleDismissConfigUpdate = () => {
-    setConfigUpdateState((prev) => (prev ? { ...prev, hasUpdate: false } : prev));
     if (typeof ExtensionAPI.dismissCrawlingConfigUpdate === 'function') {
-      void ExtensionAPI.dismissCrawlingConfigUpdate().catch((error) => {
-        Logger.debug('[Popup] Failed to dismiss config update', { error });
-      });
+      void ExtensionAPI.dismissCrawlingConfigUpdate(
+        configUpdateState?.remoteFingerprint
+          ? { expectedRemoteFingerprint: configUpdateState.remoteFingerprint }
+          : undefined,
+      )
+        .then(setConfigUpdateState)
+        .catch((error) => {
+          toast.error(t('errors.storageWriteError'));
+          Logger.debug('[Popup] Failed to dismiss config update', { error });
+        });
     }
   };
 
@@ -242,7 +249,9 @@ const Popup: React.FC = () => {
           onExtract={handleExtractComments}
           onGenerateConfig={handleGenerateConfig}
           onAnalyze={handleAnalyzeComments}
-          onCancel={cancelTask}
+          onCancel={handleCancel}
+          onRetry={refreshPageStatus}
+          onConfigureAI={aiModelName ? undefined : handleOpenSettings}
           onOpenHistory={handleOpenHistory}
         />
         {developerMode && <SelectorTester />}

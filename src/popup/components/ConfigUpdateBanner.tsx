@@ -36,7 +36,7 @@ export const ConfigUpdateBanner: React.FC<ConfigUpdateBannerProps> = ({
           type="button"
           onClick={onReview}
           className="px-2.5 py-1 rounded-md text-xs font-medium text-white transition-opacity hover:opacity-90"
-          style={{ backgroundColor: 'var(--accent-primary)' }}
+          style={{ backgroundColor: 'var(--accent-primary-fill)' }}
         >
           {t('popup.reviewConfigUpdates')}
         </button>

@@ -1,4 +1,5 @@
 import * as React from 'react';
+import { HISTORY } from '@/config/constants';
 import { useTranslation } from 'react-i18next';
 import { BrandIcon, GlobeIcon, HistoryIcon, SearchIcon, TrashIcon } from '@/components/Icons';
 import { type HistoryListEntry } from '../hooks/useHistoryData';
@@ -142,6 +143,9 @@ export const HistorySidebar: React.FC<HistorySidebarProps> = ({
             </button>
           )}
         </div>
+        <p className="mb-2 text-xs" style={{ color: 'var(--text-muted)' }}>
+          {t('history.retention', { limit: HISTORY.MAX_ITEMS })}
+        </p>
         <div className="flex gap-2">
           <input
             type="text"
@@ -170,7 +174,7 @@ export const HistorySidebar: React.FC<HistorySidebarProps> = ({
         </div>
         <div className="mt-3 flex items-center justify-between text-xs tabular-nums">
           <span style={{ color: 'var(--text-muted)' }}>
-            {t('history.commentsWithCount', { count: historyTotal })}
+            {t('history.recordCount', { total: historyTotal })}
           </span>
           {historyTotalPages > 0 && (
             <span className="font-mono-code" style={{ color: 'var(--text-muted)' }}>

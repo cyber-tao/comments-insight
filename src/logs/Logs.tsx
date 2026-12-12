@@ -25,6 +25,9 @@ export default function Logs() {
 
   const {
     loading,
+    hasLoaded,
+    loadFailed,
+    writing,
     aiLogs,
     systemLogs,
     systemStats,
@@ -38,7 +41,10 @@ export default function Logs() {
   } = useLogs();
 
   const [activeTab, setActiveTab] = useState<Tab>('ai');
-  const [operationError, setOperationError] = useState<string | null>(null);
+  const [operationError, setOperationError] = useState<
+    'errors.storageWriteError' | 'logs.exportFailed' | null
+  >(null);
+  const visibleLogs = activeTab === 'ai' ? aiLogs : systemLogs;
 
   useEffect(() => {
     void loadLogs();
@@ -70,18 +76,24 @@ export default function Logs() {
       await clearAllLogs();
     } catch {
       // The hook retains the loaded rows and records the sanitized diagnostic.
-      setOperationError(t('errors.storageWriteError'));
+      setOperationError('errors.storageWriteError');
     }
   };
 
-  const handleExport = async () => {
+  const handleExport = () => {
     try {
-      const targetLogs = activeTab === 'ai' ? aiLogs : systemLogs;
-      const data = JSON.stringify(targetLogs, null, 2);
+      const data = JSON.stringify(visibleLogs, null, 2);
       downloadTextFile(data, `${activeTab}-logs-${Date.now()}.json`, 'application/json');
+      setOperationError(null);
     } catch (error) {
       Logger.error('[Logs] Failed to export', { error });
+      setOperationError('logs.exportFailed');
     }
+  };
+
+  const handleRefresh = () => {
+    setOperationError(null);
+    void loadLogs();
   };
 
   const handleDeleteLog = async (key: string, e: React.MouseEvent) => {
@@ -95,7 +107,7 @@ export default function Logs() {
     try {
       await deleteLog(key, activeTab);
     } catch {
-      setOperationError(t('errors.storageWriteError'));
+      setOperationError('errors.storageWriteError');
     }
   };
 
@@ -110,7 +122,8 @@ export default function Logs() {
             className={`tab-btn ${activeTab === 'ai' ? 'active' : ''}`}
             onClick={() => setActiveTab('ai')}
           >
-            {t('logs.filterAI')} ({aiLogs.length})
+            {t('logs.filterAI')}
+            {hasLoaded && ` (${aiLogs.length})`}
           </button>
           <button
             type="button"
@@ -119,12 +132,16 @@ export default function Logs() {
             className={`tab-btn ${activeTab === 'system' ? 'active' : ''}`}
             onClick={() => setActiveTab('system')}
           >
-            {t('logs.filterSystem')} ({systemLogs.length})
+            {t('logs.filterSystem')}
+            {hasLoaded && ` (${systemLogs.length})`}
           </button>
         </div>
 
         <LogsHeader
-          onRefresh={loadLogs}
+          onRefresh={handleRefresh}
+          writing={writing}
+          hasLoaded={hasLoaded}
+          canExport={visibleLogs.length > 0}
           onExport={handleExport}
           onClearAll={handleClearAll}
           searchQuery={searchQuery}
@@ -154,7 +171,7 @@ export default function Logs() {
         </div>
       )}
 
-      {activeTab === 'system' && (
+      {activeTab === 'system' && hasLoaded && (
         <div className="logs-stats-bar">
           <span>{t('logs.totalCount', { count: systemStats.total })}</span>
           <span>{t('logs.errorCount', { count: systemStats.errors })}</span>
@@ -164,23 +181,35 @@ export default function Logs() {
         </div>
       )}
 
+      {loadFailed && !loading && (
+        <div role="alert" className="logs-notice">
+          <span>{hasLoaded ? t('logs.refreshFailed') : t('logs.loadFailed')}</span>
+          <button
+            type="button"
+            className="theme-button-secondary log-btn"
+            disabled={writing}
+            onClick={handleRefresh}
+          >
+            {t('logs.retry')}
+          </button>
+        </div>
+      )}
       {operationError && (
-        <div role="alert" style={{ color: 'var(--accent-danger)', padding: '0.75rem 1rem' }}>
-          {operationError}
+        <div role="alert" className="logs-notice">
+          {t(operationError)}
         </div>
       )}
 
-      <main className="log-list">
-        {loading ? (
-          <div className="empty-state">{t('logs.loading')}</div>
-        ) : activeTab === 'ai' ? (
-          aiLogs.length === 0 ? (
-            <div className="empty-state">{t('logs.empty')}</div>
-          ) : (
-            aiLogs.map((log) => <AiLogItem key={log.key} log={log} onDelete={handleDeleteLog} />)
-          )
-        ) : systemLogs.length === 0 ? (
+      {loading && (
+        <div role="status" className="logs-notice">
+          {t('logs.loading')}
+        </div>
+      )}
+      <main className="log-list" aria-busy={loading}>
+        {!hasLoaded ? null : visibleLogs.length === 0 ? (
           <div className="empty-state">{t('logs.empty')}</div>
+        ) : activeTab === 'ai' ? (
+          aiLogs.map((log) => <AiLogItem key={log.key} log={log} onDelete={handleDeleteLog} />)
         ) : (
           systemLogs.map((log) => (
             <SystemLogItem key={log.key} log={log} onDelete={handleDeleteLog} />

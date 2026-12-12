@@ -6,7 +6,6 @@ import { render, fireEvent, screen, waitFor, act } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import Popup from '../src/popup/Popup';
 import { PATHS } from '../src/config/constants';
-import type { Comment } from '../src/types';
 
 const extensionApiMock = vi.hoisted(() => ({
   getHistoryItem: vi.fn(),
@@ -34,7 +33,6 @@ vi.mock('../src/utils/extension-api', () => ({
 vi.mock('../src/utils/i18n', () => ({
   default: i18nMock,
   changeLanguage: i18nMock.changeLanguage,
-  loadLocaleResource: vi.fn(async () => undefined),
   t: i18nMock.t ?? ((key: string) => key),
 }));
 
@@ -143,19 +141,6 @@ Object.defineProperty(window, 'close', {
   value: windowCloseMock,
 });
 
-function createComments(): Comment[] {
-  return [
-    {
-      id: 'comment-1',
-      username: 'user',
-      content: 'content',
-      timestamp: '2025-01-01 12:00',
-      likes: 1,
-      replies: [],
-    },
-  ];
-}
-
 describe('Popup', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -199,11 +184,7 @@ describe('Popup', () => {
     extensionApiMock.getSettings.mockResolvedValue({
       language: 'en-US',
       developerMode: true,
-      aiModel: { model: 'gpt-4o-mini' },
-    });
-    extensionApiMock.getHistoryItem.mockResolvedValue({
-      id: 'history-1',
-      comments: createComments(),
+      aiModel: { apiUrl: 'https://example.test/v1', model: 'gpt-4o-mini' },
     });
     extensionApiMock.getCrawlingConfigUpdateState.mockResolvedValue({
       hasUpdate: false,
@@ -266,11 +247,9 @@ describe('Popup', () => {
 
     fireEvent.click(screen.getByText('analyze'));
     await waitFor(() => {
-      expect(extensionApiMock.getHistoryItem).toHaveBeenCalledWith('history-1');
-      expect(taskHook.startAnalysis).toHaveBeenCalledWith('history-1', createComments(), {
+      expect(extensionApiMock.getHistoryItem).not.toHaveBeenCalled();
+      expect(taskHook.startAnalysis).toHaveBeenCalledWith('history-1', {
         url: 'https://example.com/video',
-        platform: 'example.com',
-        title: 'Video Title',
       });
     });
 
@@ -298,8 +277,8 @@ describe('Popup', () => {
   });
 
   it('surfaces analysis start failures as a toast instead of failing silently', async () => {
-    extensionApiMock.getHistoryItem.mockRejectedValue(new Error('history failed'));
     render(<Popup />);
+    useTaskMock.mock.results[0].value.startAnalysis.mockRejectedValue(new Error('history failed'));
 
     fireEvent.click(screen.getByText('analyze'));
 
@@ -316,7 +295,7 @@ describe('Popup', () => {
     });
 
     const taskHook = useTaskMock.mock.results[0]?.value;
-    expect(taskHook.startAnalysis).not.toHaveBeenCalled();
+    expect(taskHook.startAnalysis).toHaveBeenCalledOnce();
   });
 
   it.each([
@@ -328,6 +307,18 @@ describe('Popup', () => {
     taskHook[method].mockRejectedValueOnce(new Error('Startup failed'));
     fireEvent.click(screen.getByText(button));
     await waitFor(() => expect(screen.getByRole('alert').textContent).toContain(key));
+  });
+
+  it('reports cancellation failures and refreshes the task status', async () => {
+    render(<Popup />);
+    const taskHook = useTaskMock.mock.results[0].value;
+    await waitFor(() => expect(taskHook.loadCurrentTask).toHaveBeenCalledOnce());
+    taskHook.cancelTask.mockRejectedValueOnce(new Error('Already saving'));
+    fireEvent.click(screen.getByText('cancel'));
+    await waitFor(() =>
+      expect(screen.getByRole('alert').textContent).toContain('popup.cancelFailed'),
+    );
+    expect(taskHook.loadCurrentTask).toHaveBeenCalledTimes(2);
   });
 
   it('displays crawling config update banner, navigates to sync preview, and dismisses', async () => {

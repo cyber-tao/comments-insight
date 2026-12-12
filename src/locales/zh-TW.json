@@ -34,9 +34,6 @@
     "commentsCount": "留言",
     "invalidPage": "無效頁面",
     "justNow": "剛剛",
-    "minutesAgo": " 分鐘前",
-    "hoursAgo": " 小時前",
-    "daysAgo": " 天前",
     "extracting": "正在擷取留言...",
     "analyzing": "正在分析留言...",
     "analysisStartFailed": "無法啟動分析：{{error}}",
@@ -85,7 +82,10 @@
     "configStartFailed": "無法啟動規則產生：{{error}}",
     "configUpdateAvailable": "發現爬蟲設定更新（{{count}} 項）",
     "reviewConfigUpdates": "檢視更新",
-    "dismissConfigUpdate": "忽略更新提示"
+    "dismissConfigUpdate": "忽略更新提示",
+    "cancelFailed": "未能取消工作，請檢查工作狀態。",
+    "reextract": "重新擷取留言",
+    "configureAI": "設定 AI 服務"
   },
   "options": {
     "title": "設定",
@@ -320,8 +320,8 @@
     "sortByReplies": "回覆數",
     "searchComments": "🔍 搜尋留言、使用者名稱...",
     "searchResults": "找到 {{count}} / {{total}} 則留言",
-    "commentsPerPage": "每頁顯示",
-    "showingComments": "顯示第 {{start}}-{{end}} / {{total}} 則",
+    "commentsPerPage": "每頁討論串",
+    "showingComments": "討論串 {{start}}–{{end}} / {{total}}",
     "noCommentsFound": "找不到符合的留言",
     "noComments": "尚無留言",
     "commentsWithCount": "{{count}} 則留言",
@@ -338,7 +338,12 @@
     "deleteFailed": "歷史紀錄刪除失敗，原紀錄已保留。",
     "clearFailed": "清空歷史紀錄失敗，原紀錄已保留。",
     "retryLoad": "重新載入",
-    "retryOperation": "重試操作"
+    "retryOperation": "重試操作",
+    "refreshFailed": "報告已儲存，重新整理失敗。目前顯示舊內容。",
+    "partialReport": "分析報告已儲存，視覺化報告產生失敗。",
+    "busyElsewhere": "另一筆記錄正在產生報告，請稍候。",
+    "retention": "保留最近 {{limit}} 筆記錄",
+    "recordCount": "{{total}} 筆記錄"
   },
   "task": {
     "cancel": "取消"
@@ -380,7 +385,11 @@
     "noResponse": "沒有回應",
     "copyPrompt": "複製提示詞",
     "copyResponse": "複製回應",
-    "copyLog": "複製記錄"
+    "copyLog": "複製記錄",
+    "loadFailed": "記錄載入失敗。",
+    "refreshFailed": "重新整理失敗，目前顯示上次載入的記錄。",
+    "exportFailed": "記錄匯出失敗，請重試。",
+    "retry": "重試"
   },
   "errors": {
     "networkError": "網路連線失敗。請檢查您的網路連線並重試。",

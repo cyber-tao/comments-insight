@@ -10,7 +10,7 @@ export interface PageStatusProps {
 }
 
 export const PageStatus: React.FC<PageStatusProps> = ({ pageInfo, pageStatus }) => {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
 
   const formatDate = (timestamp: number) => {
     const date = new Date(timestamp);
@@ -21,9 +21,10 @@ export const PageStatus: React.FC<PageStatusProps> = ({ pageInfo, pageStatus }) 
     const days = Math.floor(diff / TIMING.MS_PER_DAY);
 
     if (minutes < 1) return t('popup.justNow');
-    if (minutes < 60) return `${minutes}${t('popup.minutesAgo')}`;
-    if (hours < 24) return `${hours}${t('popup.hoursAgo')}`;
-    return `${days}${t('popup.daysAgo')}`;
+    const relative = new Intl.RelativeTimeFormat(i18n?.resolvedLanguage || 'en-US');
+    if (minutes < 60) return relative.format(-minutes, 'minute');
+    if (hours < 24) return relative.format(-hours, 'hour');
+    return relative.format(-days, 'day');
   };
 
   return (
@@ -43,7 +44,7 @@ export const PageStatus: React.FC<PageStatusProps> = ({ pageInfo, pageStatus }) 
           >
             {t('popup.currentPage')}
           </h2>
-          {pageInfo && (
+          {pageInfo && !pageStatus.historyReadFailed && (
             <span
               className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium"
               style={{

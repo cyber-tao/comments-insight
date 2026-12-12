@@ -11,18 +11,20 @@ interface CommentTreeProps {
   comments: Comment[];
   depth?: number;
   parentUsername?: string;
+  expandMatches?: boolean;
 }
 
 export const CommentTree: React.FC<CommentTreeProps> = ({
   comments,
   depth = 0,
   parentUsername,
+  expandMatches = false,
 }) => {
   const { t } = useTranslation();
-  const [expandedReplies, setExpandedReplies] = useState<Set<string>>(new Set());
+  const [toggledReplies, setToggledReplies] = useState<Set<string>>(new Set());
 
   const toggleReplies = (commentId: string) => {
-    setExpandedReplies((prev) => {
+    setToggledReplies((prev) => {
       const newSet = new Set(prev);
       if (newSet.has(commentId)) {
         newSet.delete(commentId);
@@ -52,7 +54,7 @@ export const CommentTree: React.FC<CommentTreeProps> = ({
       {comments.map((comment, index) => {
         const totalReplyCount = countCommentReplies(comment);
         const hasReplies = totalReplyCount > 0;
-        const isExpanded = expandedReplies.has(comment.id);
+        const isExpanded = expandMatches !== toggledReplies.has(comment.id);
         const deferClass = depth === 0 && index >= 8 ? ' comment-item-deferred' : '';
 
         return (
@@ -119,7 +121,9 @@ export const CommentTree: React.FC<CommentTreeProps> = ({
                     onClick={() => toggleReplies(comment.id)}
                     className="px-2.5 py-1 rounded-full text-xs font-medium transition-colors inline-flex items-center gap-1 tabular-nums"
                     style={{
-                      backgroundColor: isExpanded ? 'var(--accent-primary)' : 'var(--bg-tertiary)',
+                      backgroundColor: isExpanded
+                        ? 'var(--accent-primary-fill)'
+                        : 'var(--bg-tertiary)',
                       color: isExpanded ? '#ffffff' : 'var(--text-secondary)',
                       border: isExpanded
                         ? '1px solid transparent'
@@ -148,6 +152,7 @@ export const CommentTree: React.FC<CommentTreeProps> = ({
                 <CommentTree
                   comments={comment.replies}
                   depth={depth + 1}
+                  expandMatches={expandMatches}
                   parentUsername={comment.username}
                 />
               </div>

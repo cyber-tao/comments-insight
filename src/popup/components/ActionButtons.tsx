@@ -17,6 +17,8 @@ interface ActionButtonsProps {
   onAnalyze: () => void;
   onCancel: (taskId: string) => void;
   onOpenHistory: () => void;
+  onRetry?: () => void;
+  onConfigureAI?: () => void;
 }
 
 export const ActionButtons: React.FC<ActionButtonsProps> = ({
@@ -28,6 +30,8 @@ export const ActionButtons: React.FC<ActionButtonsProps> = ({
   onAnalyze,
   onCancel,
   onOpenHistory,
+  onRetry,
+  onConfigureAI,
 }) => {
   const { t } = useTranslation();
 
@@ -102,11 +106,19 @@ export const ActionButtons: React.FC<ActionButtonsProps> = ({
     />
   );
 
+  const empty = pageStatus.commentsCount === 0;
+  const canView = pageStatus.extracted && !empty;
+  const needsRetry =
+    pageStatus.historyReadFailed || (pageInfo && !canView && pageStatus.hasConfig === undefined);
+  const canAnalyze = canView && !pageStatus.historyReadFailed;
+
   const handleExtractClick = () => {
-    if (pageStatus.extracted && pageStatus.historyId) {
+    if (needsRetry) {
+      onRetry?.();
+    } else if (canView && pageStatus.historyId) {
       NavigationService.openHistoryPage(pageStatus.historyId, 'comments');
     } else if (!pageStatus.hasConfig) {
-      onGenerateConfig();
+      (onConfigureAI ?? onGenerateConfig)();
     } else {
       onExtract();
     }
@@ -116,14 +128,23 @@ export const ActionButtons: React.FC<ActionButtonsProps> = ({
     if (pageStatus.analyzed && pageStatus.historyId) {
       NavigationService.openHistoryPage(pageStatus.historyId, 'analysis');
     } else {
-      onAnalyze();
+      (onConfigureAI ?? onAnalyze)();
     }
   };
 
   return (
     <div className="p-4 space-y-2.5">
-      {/* Extract Comments button */}
-      {pageInfo && (
+      {needsRetry && (
+        <p role="alert" className="text-xs" style={{ color: 'var(--accent-danger)' }}>
+          {t('errors.storageReadError')}
+        </p>
+      )}
+      {empty && !needsRetry && (
+        <p role="status" className="text-xs" style={{ color: 'var(--text-secondary)' }}>
+          {t('errors.noCommentsFound')}
+        </p>
+      )}
+      {(pageInfo || needsRetry) && (
         <div className="flex gap-2">
           <button
             type="button"
@@ -164,7 +185,9 @@ export const ActionButtons: React.FC<ActionButtonsProps> = ({
                   </span>
                 </span>
               </>
-            ) : pageStatus.extracted ? (
+            ) : needsRetry ? (
+              t('history.retryLoad')
+            ) : canView ? (
               <>
                 <CommentsIcon size={16} />
                 {t('popup.viewComments')}
@@ -172,12 +195,14 @@ export const ActionButtons: React.FC<ActionButtonsProps> = ({
             ) : !pageStatus.hasConfig ? (
               <>
                 <SparklesIcon size={16} />
-                {t('popup.generateConfig', 'Generate Config')}
+                {onConfigureAI
+                  ? t('popup.configureAI')
+                  : t('popup.generateConfig', 'Generate Config')}
               </>
             ) : (
               <>
                 <DownloadIcon size={16} />
-                {t('popup.extractComments')}
+                {empty ? t('popup.reextract') : t('popup.extractComments')}
               </>
             )}
           </button>
@@ -200,24 +225,24 @@ export const ActionButtons: React.FC<ActionButtonsProps> = ({
         <button
           type="button"
           onClick={handleAnalyzeClick}
-          disabled={!pageStatus.extracted || isAnalyzeActive}
-          aria-disabled={!pageStatus.extracted || isAnalyzeActive}
+          disabled={!canAnalyze || isAnalyzeActive}
+          aria-disabled={!canAnalyze || isAnalyzeActive}
           title={
-            !pageStatus.extracted
+            !canAnalyze
               ? t('popup.disabledNotExtracted')
               : isAnalyzeActive
                 ? t('popup.disabledTaskInProgress')
                 : undefined
           }
           className={`relative overflow-hidden flex-1 py-2.5 px-4 rounded-lg text-sm font-medium transition-all flex items-center justify-center gap-2 ${
-            !pageStatus.extracted
+            !canAnalyze
               ? 'cursor-not-allowed opacity-60'
               : isAnalyzeActive
                 ? 'cursor-not-allowed'
                 : 'theme-button-accent'
           }`}
           style={
-            !pageStatus.extracted
+            !canAnalyze
               ? {
                   backgroundColor: 'var(--bg-tertiary)',
                   color: 'var(--text-muted)',
@@ -256,7 +281,7 @@ export const ActionButtons: React.FC<ActionButtonsProps> = ({
           ) : (
             <>
               <SparklesIcon size={16} />
-              {t('popup.analyzeComments')}
+              {canAnalyze && onConfigureAI ? t('popup.configureAI') : t('popup.analyzeComments')}
             </>
           )}
         </button>
@@ -273,6 +298,11 @@ export const ActionButtons: React.FC<ActionButtonsProps> = ({
         )}
       </div>
 
+      {currentTask?.dynamicReportFailed && (
+        <div role="status" className="text-xs" style={{ color: 'var(--text-secondary)' }}>
+          {t('history.partialReport')}
+        </div>
+      )}
       {taskError && (
         <div
           role="alert"

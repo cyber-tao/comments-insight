@@ -34,9 +34,6 @@
     "commentsCount": "评论数",
     "invalidPage": "无效页面",
     "justNow": "刚刚",
-    "minutesAgo": "分钟前",
-    "hoursAgo": "小时前",
-    "daysAgo": "天前",
     "extracting": "正在提取评论...",
     "analyzing": "正在分析评论...",
     "analysisStartFailed": "启动分析失败：{{error}}",
@@ -85,7 +82,10 @@
     "configStartFailed": "无法启动规则生成：{{error}}",
     "configUpdateAvailable": "发现爬取配置更新（{{count}} 项）",
     "reviewConfigUpdates": "查看更新",
-    "dismissConfigUpdate": "忽略更新提示"
+    "dismissConfigUpdate": "忽略更新提示",
+    "cancelFailed": "未能取消任务，请检查任务状态。",
+    "reextract": "重新提取评论",
+    "configureAI": "设置 AI 服务"
   },
   "options": {
     "title": "设置",
@@ -320,8 +320,8 @@
     "sortByReplies": "按回复数",
     "searchComments": "🔍 搜索评论内容、用户名...",
     "searchResults": "找到 {{count}} / {{total}} 条评论",
-    "commentsPerPage": "每页",
-    "showingComments": "显示 {{start}}-{{end}} / {{total}} 条",
+    "commentsPerPage": "每页讨论串",
+    "showingComments": "讨论串 {{start}}–{{end}} / {{total}}",
     "noCommentsFound": "没有找到匹配的评论",
     "noComments": "暂无评论",
     "commentsWithCount": "{{count}} 条评论",
@@ -338,7 +338,12 @@
     "deleteFailed": "历史记录删除失败，原记录已保留。",
     "clearFailed": "清空历史记录失败，原记录已保留。",
     "retryLoad": "重新加载",
-    "retryOperation": "重试操作"
+    "retryOperation": "重试操作",
+    "refreshFailed": "报告已保存，刷新失败。当前显示旧内容。",
+    "partialReport": "分析报告已保存，可视化报告生成失败。",
+    "busyElsewhere": "另一条记录正在生成报告，请等待完成。",
+    "retention": "保留最近 {{limit}} 条记录",
+    "recordCount": "{{total}} 条记录"
   },
   "task": {
     "cancel": "取消"
@@ -380,7 +385,11 @@
     "noResponse": "无响应",
     "copyPrompt": "复制提示词",
     "copyResponse": "复制响应",
-    "copyLog": "复制日志"
+    "copyLog": "复制日志",
+    "loadFailed": "日志加载失败。",
+    "refreshFailed": "刷新失败，当前显示上次加载的日志。",
+    "exportFailed": "日志导出失败，请重试。",
+    "retry": "重试"
   },
   "errors": {
     "networkError": "网络连接失败，请检查网络连接后重试。",
